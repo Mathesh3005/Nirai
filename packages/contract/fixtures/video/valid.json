@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:02Z",
+  "protocol": "rtsp",
+  "relay_path": "tn-chennai/drone-sim-01",
+  "codec": "h264",
+  "resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "fps": 30,
+  "audio_included": false
+}

@@ -1,0 +1,26 @@
+-- 003_m3_drones.sql: Drone enrollment tokens, capabilities, telemetry, and video metadata
+
+CREATE TABLE IF NOT EXISTS drone_enrollments (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  drone_id VARCHAR(64) NOT NULL,
+  jurisdiction VARCHAR(64) NOT NULL DEFAULT 'tn-chennai',
+  vehicle_type VARCHAR(32) NOT NULL DEFAULT 'sim',
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  created_by UUID REFERENCES users(id),
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE drones
+  ADD COLUMN IF NOT EXISTS adapter_name VARCHAR(64) NOT NULL DEFAULT 'unknown',
+  ADD COLUMN IF NOT EXISTS adapter_version VARCHAR(32) NOT NULL DEFAULT '0.0.0',
+  ADD COLUMN IF NOT EXISTS capabilities_json JSONB,
+  ADD COLUMN IF NOT EXISTS battery_pct DOUBLE PRECISION NOT NULL DEFAULT 100,
+  ADD COLUMN IF NOT EXISTS altitude_m DOUBLE PRECISION NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS heading_deg DOUBLE PRECISION NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS speed_mps DOUBLE PRECISION NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS flight_state VARCHAR(32) NOT NULL DEFAULT 'idle',
+  ADD COLUMN IF NOT EXISTS position_source VARCHAR(16) NOT NULL DEFAULT 'sim',
+  ADD COLUMN IF NOT EXISTS last_event_json JSONB,
+  ADD COLUMN IF NOT EXISTS video_stream_json JSONB;

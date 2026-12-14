@@ -1,0 +1,22 @@
+:8080 {
+	# Legacy media/demo routes kept on legacy-backend until M5 moves video to MediaMTX
+	@legacy_routes {
+		path /v1/cases/*/stream-frame /v1/cases/*/stream-audio /v1/cases/clear-all /v1/drones/telemetry /v1/drones/stream-frame /v1/drones/ground-all
+	}
+	handle @legacy_routes {
+		reverse_proxy legacy-backend:4000
+	}
+
+	# Core API routes (M1-M6: foundations, auth, cases, officers, geo, audit, drones, missions, integrations)
+	@core_api {
+		path /health /health/* /v1/meta/* /v1/core/* /v1/auth/* /v1/admin/* /v1/sos /v1/cases /v1/cases/* /v1/officers/* /v1/geo/* /v1/audit/* /v1/drones/* /v1/missions /v1/missions/* /v1/integrations/*
+	}
+	handle @core_api {
+		reverse_proxy core-api:4100
+	}
+
+	# Legacy WebSocket and fallback routes
+	handle {
+		reverse_proxy legacy-backend:4000
+	}
+}

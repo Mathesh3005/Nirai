@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nirai.local/schemas/v1/cmd.schema.json",
+  "title": "DroneCommand",
+  "description": "Signed command issued exclusively by the Core API approval gate (QoS 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "command_id",
+    "mission_id",
+    "drone_id",
+    "jurisdiction",
+    "timestamp",
+    "command_type",
+    "parameters",
+    "approval"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "command_id": { "type": "string", "format": "uuid" },
+    "mission_id": { "type": "string", "format": "uuid" },
+    "drone_id": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "jurisdiction": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9-]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "command_type": {
+      "type": "string",
+      "enum": ["goto", "orbit", "hold", "return", "land", "abort"]
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "altitude_m": { "type": "number", "minimum": 0, "maximum": 500 },
+        "speed_mps": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+        "radius_m": { "type": "number", "exclusiveMinimum": 0, "maximum": 500 }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approval_id",
+        "operator_id",
+        "issued_at",
+        "expires_at",
+        "airspace_weather_hash",
+        "signature",
+        "public_key_id"
+      ],
+      "properties": {
+        "approval_id": { "type": "string", "format": "uuid" },
+        "operator_id": { "type": "string", "minLength": 1 },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "airspace_weather_hash": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "signature": { "type": "string", "minLength": 32 },
+        "public_key_id": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

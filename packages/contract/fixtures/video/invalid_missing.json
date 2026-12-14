@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:02Z",
+  "protocol": "rtsp",
+  "codec": "h264"
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "TN_CHENNAI!",
+  "timestamp": "2026-12-12T10:05:00Z",
+  "online": "false",
+  "reason": "rebooting"
+}

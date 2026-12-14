@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:00Z",
+  "vehicle_type": "sim",
+  "adapter_name": "nirai-sim-python",
+  "adapter_version": "1.0.0",
+  "supported_commands": ["goto", "orbit", "hold", "return", "land", "abort"],
+  "limits": {
+    "max_speed_mps": 15.0,
+    "max_altitude_m": 120.0,
+    "geofence_radius_m": 1000.0
+  },
+  "camera": {
+    "present": true,
+    "gimbal_present": false,
+    "stream_protocols": ["rtsp", "webrtc"]
+  }
+}

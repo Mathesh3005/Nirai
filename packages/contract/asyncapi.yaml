@@ -1,0 +1,169 @@
+asyncapi: "2.6.0"
+info:
+  title: NIRAI Drone Contract
+  version: "1.0.0"
+  description: >
+    Common MQTT contract between NIRAI Core API and edge/cloud drone adapters.
+    All units are SI, positions are WGS84, timestamps are UTC ISO-8601, and
+    every payload carries schema_version.
+
+defaultContentType: application/json
+
+servers:
+  local:
+    url: mqtt://localhost:1883
+    protocol: mqtt
+    description: Local Mosquitto broker for development and conformance tests
+  production:
+    url: mqtts://broker.nirai.local:8883
+    protocol: mqtts
+    description: TLS MQTT broker with per-drone credentials and topic ACLs
+
+channels:
+  nirai/v1/{jurisdiction}/drones/{drone_id}/capabilities:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Drone announces vehicle type, adapter version, limits, and camera presence (retained)
+      bindings:
+        mqtt:
+          qos: 1
+          retain: true
+      message:
+        $ref: "#/components/messages/Capabilities"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/telemetry:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Drone publishes position, attitude/velocity, battery, GPS fix, link, and flight state at 1-2 Hz
+      bindings:
+        mqtt:
+          qos: 0
+          retain: false
+      message:
+        $ref: "#/components/messages/Telemetry"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/events:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Drone publishes discrete state transitions and safety events
+      bindings:
+        mqtt:
+          qos: 1
+          retain: false
+      message:
+        $ref: "#/components/messages/Event"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/cmd:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    subscribe:
+      summary: Core approval gate publishes signed commands to the drone
+      bindings:
+        mqtt:
+          qos: 1
+          retain: false
+      message:
+        $ref: "#/components/messages/Command"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/ack:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Drone acknowledges receipt, rejection, or completion of a command
+      bindings:
+        mqtt:
+          qos: 1
+          retain: false
+      message:
+        $ref: "#/components/messages/Ack"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/video:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Drone publishes stream descriptor for MediaMTX relay playback
+      bindings:
+        mqtt:
+          qos: 1
+          retain: true
+      message:
+        $ref: "#/components/messages/Video"
+
+  nirai/v1/{jurisdiction}/drones/{drone_id}/status:
+    parameters:
+      jurisdiction:
+        $ref: "#/components/parameters/jurisdiction"
+      drone_id:
+        $ref: "#/components/parameters/drone_id"
+    publish:
+      summary: Online/offline presence marker, published automatically as MQTT Last Will on disconnect
+      bindings:
+        mqtt:
+          qos: 1
+          retain: true
+      message:
+        $ref: "#/components/messages/Status"
+
+components:
+  parameters:
+    jurisdiction:
+      description: District or tenant identifier (e.g. tn-chennai)
+      schema:
+        type: string
+        pattern: "^[a-z0-9-]+$"
+    drone_id:
+      description: Unique enrolled drone identifier
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9_-]+$"
+
+  messages:
+    Capabilities:
+      name: capabilities
+      payload:
+        $ref: "./schemas/capabilities.schema.json"
+    Telemetry:
+      name: telemetry
+      payload:
+        $ref: "./schemas/telemetry.schema.json"
+    Event:
+      name: events
+      payload:
+        $ref: "./schemas/events.schema.json"
+    Command:
+      name: cmd
+      payload:
+        $ref: "./schemas/cmd.schema.json"
+    Ack:
+      name: ack
+      payload:
+        $ref: "./schemas/ack.schema.json"
+    Video:
+      name: video
+      payload:
+        $ref: "./schemas/video.schema.json"
+    Status:
+      name: status
+      payload:
+        $ref: "./schemas/status.schema.json"

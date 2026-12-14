@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: NIRAI Integration Gateway API
+  version: 1.0.0
+  description: >
+    Partner integration contract for inbound distress alerts (HMAC-SHA256 signed)
+    and outbound case/mission status webhooks + Server-Sent Events (SSE).
+paths:
+  /v1/integrations/{source}/alerts:
+    post:
+      summary: Ingest an external partner alert (idempotent by alertId)
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9_-]+$"
+          example: kaaval-uthavi
+        - name: X-Nirai-Timestamp
+          in: header
+          required: true
+          description: Unix epoch seconds; requests older than 300s are rejected.
+          schema:
+            type: string
+        - name: X-Nirai-Signature
+          in: header
+          required: true
+          description: "sha256=<hex(HMAC-SHA256(secret, timestamp + '.' + rawBody))>"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alertId, lat, lng]
+              properties:
+                alertId:
+                  type: string
+                lat:
+                  type: number
+                  minimum: -90
+                  maximum: 90
+                lng:
+                  type: number
+                  minimum: -180
+                  maximum: 180
+                address:
+                  type: string
+                reporterName:
+                  type: string
+                reporterPhone:
+                  type: string
+                severityScore:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+      responses:
+        "201":
+          description: Alert created a new NIRAI case
+        "200":
+          description: Idempotent replay of an existing alertId
+        "401":
+          description: Missing, expired (>5 min), or invalid HMAC signature
+  /v1/integrations/events/stream:
+    get:
+      summary: Subscribe to outbound case & mission lifecycle events (SSE)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: text/event-stream of CASE_CREATED, CASE_UPDATED, MISSION_ACTIVE events
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
