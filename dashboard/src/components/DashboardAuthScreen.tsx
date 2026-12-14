@@ -150,9 +150,10 @@ export const DashboardAuthScreen: React.FC<DashboardAuthScreenProps> = ({ onLogi
         location: liveCoords
       });
       setLoading(false);
-    } catch {
+    } catch (err) {
       setLoading(false);
-      setError('Could not reach NIRAI Core API.');
+      const detail = err instanceof Error ? err.message : 'Network error';
+      setError(`Could not reach NIRAI Core API (${API_BASE}): ${detail}`);
     }
   };
 

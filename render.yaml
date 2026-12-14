@@ -2,6 +2,7 @@ services:
   - type: web
     name: nirai-backend
     env: node
+    branch: U1
     rootDir: backend
     region: singapore
     plan: free
