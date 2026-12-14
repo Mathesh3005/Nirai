@@ -1,0 +1,21 @@
+{
+  "name": "nirai-backend",
+  "version": "1.0.0",
+  "description": "NIRAI Command & Control Backend API + WebSocket + Drone Simulation Engine",
+  "main": "server.js",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "firebase-admin": "^14.2.0",
+    "ws": "^8.17.0"
+  }
+}

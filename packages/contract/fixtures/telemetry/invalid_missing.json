@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:01Z",
+  "seq": 42,
+  "position": {
+    "lat": 13.0827,
+    "lng": 80.2707
+  }
+}

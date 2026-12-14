@@ -1,0 +1,22 @@
+{
+  "schema_version": "2.0",
+  "command_id": "550e8400-e29b-41d4-a716-446655440020",
+  "mission_id": "550e8400-e29b-41d4-a716-446655440010",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "not-a-timestamp",
+  "command_type": "attack",
+  "parameters": {
+    "lat": 13.0875,
+    "lng": 80.279
+  },
+  "approval": {
+    "approval_id": "550e8400-e29b-41d4-a716-446655440099",
+    "operator_id": "op-tnp-4029",
+    "issued_at": "2026-12-12T09:59:55Z",
+    "expires_at": "2026-12-12T10:00:55Z",
+    "airspace_weather_hash": "short",
+    "signature": "short",
+    "public_key_id": "nirai-gate-ed25519-v1"
+  }
+}

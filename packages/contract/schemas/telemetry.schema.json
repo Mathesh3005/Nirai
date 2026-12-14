@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nirai.local/schemas/v1/telemetry.schema.json",
+  "title": "DroneTelemetry",
+  "description": "Periodic drone telemetry (1-2 Hz, QoS 0) in SI units and WGS84.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "drone_id",
+    "jurisdiction",
+    "timestamp",
+    "seq",
+    "position",
+    "height_agl_m",
+    "heading_deg",
+    "ground_speed_mps",
+    "battery_pct",
+    "gps_fix",
+    "gps_accuracy_m",
+    "link_quality_pct",
+    "flight_state"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "drone_id": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "jurisdiction": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9-]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lat", "lng", "source"],
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "source": { "type": "string", "enum": ["gps", "sim"] }
+      }
+    },
+    "height_agl_m": { "type": "number", "minimum": 0, "maximum": 1000 },
+    "heading_deg": { "type": "number", "minimum": 0, "maximum": 360 },
+    "ground_speed_mps": { "type": "number", "minimum": 0, "maximum": 100 },
+    "battery_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "gps_fix": { "type": "string", "enum": ["none", "2d", "3d", "rtk"] },
+    "gps_accuracy_m": { "type": "number", "minimum": 0 },
+    "link_quality_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "flight_state": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "armed",
+        "takeoff",
+        "enroute",
+        "orbiting",
+        "holding",
+        "returning",
+        "landing",
+        "landed",
+        "fault"
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:00Z",
+  "vehicle_type": "rocket",
+  "adapter_name": "nirai-sim-python",
+  "adapter_version": "1.0.0",
+  "supported_commands": [],
+  "limits": {
+    "max_speed_mps": -5,
+    "max_altitude_m": 120.0
+  },
+  "camera": {
+    "present": true,
+    "gimbal_present": false
+  }
+}

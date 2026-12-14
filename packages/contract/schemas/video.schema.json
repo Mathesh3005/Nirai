@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nirai.local/schemas/v1/video.schema.json",
+  "title": "DroneVideo",
+  "description": "Stream descriptor published when a drone starts streaming to the video relay.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "drone_id",
+    "jurisdiction",
+    "timestamp",
+    "protocol",
+    "relay_path",
+    "codec",
+    "resolution",
+    "audio_included"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "drone_id": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "jurisdiction": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9-]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "protocol": { "type": "string", "enum": ["rtsp", "webrtc", "hls"] },
+    "relay_path": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9/_-]+$" },
+    "codec": { "type": "string", "enum": ["h264", "h265", "vp8"] },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 160, "maximum": 7680 },
+        "height": { "type": "integer", "minimum": 120, "maximum": 4320 }
+      }
+    },
+    "fps": { "type": "number", "exclusiveMinimum": 0, "maximum": 120 },
+    "audio_included": { "type": "boolean" }
+  }
+}

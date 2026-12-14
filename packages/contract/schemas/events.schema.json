@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nirai.local/schemas/v1/events.schema.json",
+  "title": "DroneEvent",
+  "description": "Discrete vehicle or mission lifecycle event (QoS 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "drone_id",
+    "jurisdiction",
+    "timestamp",
+    "event_type",
+    "severity"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "event_id": { "type": "string", "format": "uuid" },
+    "drone_id": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "jurisdiction": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9-]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "armed",
+        "takeoff",
+        "waypoint_reached",
+        "arrived",
+        "geofence_breach",
+        "low_battery",
+        "link_lost",
+        "return_started",
+        "landed",
+        "fault"
+      ]
+    },
+    "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+    "mission_id": { "type": "string", "format": "uuid" },
+    "details": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
