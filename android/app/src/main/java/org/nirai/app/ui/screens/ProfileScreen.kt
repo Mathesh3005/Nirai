@@ -115,19 +115,16 @@ fun ProfileScreen(
     val roleName = when (currentRole) {
         AppRole.CIVILIAN -> "Civilian User"
         AppRole.POLICE -> "Police Officer"
-        AppRole.DRONE -> "Drone Operator"
     }
 
     val roleColor = when (currentRole) {
         AppRole.CIVILIAN -> Color(0xFF06B6D4)
         AppRole.POLICE -> Color(0xFF3B82F6)
-        AppRole.DRONE -> Color(0xFF8B5CF6)
     }
 
     val roleIcon = when (currentRole) {
         AppRole.CIVILIAN -> Icons.Default.Person
         AppRole.POLICE -> Icons.Default.Shield
-        AppRole.DRONE -> Icons.Default.FlightTakeoff
     }
 
     // Edit Contact Dialog
@@ -345,8 +342,7 @@ fun ProfileScreen(
                     ) {
                         val roles = listOf(
                             AppRole.CIVILIAN to "CIVILIAN",
-                            AppRole.POLICE to "POLICE",
-                            AppRole.DRONE to "DRONE"
+                            AppRole.POLICE to "POLICE"
                         )
                         roles.forEach { (role, label) ->
                             val isSelected = currentRole == role

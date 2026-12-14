@@ -2,12 +2,16 @@ services:
   - type: web
     name: nirai-backend
     env: node
+    rootDir: backend
     region: singapore
     plan: free
-    buildCommand: cd backend && npm install
-    startCommand: cd backend && npm start
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
     envVars:
-      - key: PORT
-        value: 4000
       - key: NODE_ENV
         value: production
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

@@ -19,13 +19,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.nirai.app.network.NiraiApi
 import org.nirai.app.ui.screens.AuthScreen
 import org.nirai.app.ui.screens.CivilianHomeScreen
-import org.nirai.app.ui.screens.DroneHomeScreen
 import org.nirai.app.ui.screens.PoliceHomeScreen
 import org.nirai.app.ui.screens.ProfileScreen
 
-enum class AppRole { CIVILIAN, POLICE, DRONE }
+enum class AppRole { CIVILIAN, POLICE }
 enum class NavTab { HOME, PROFILE }
 
 class MainActivity : ComponentActivity() {
@@ -71,7 +71,6 @@ class MainActivity : ComponentActivity() {
                                     when (currentRole) {
                                         AppRole.CIVILIAN -> CivilianHomeScreen()
                                         AppRole.POLICE -> PoliceHomeScreen()
-                                        AppRole.DRONE -> DroneHomeScreen()
                                     }
                                 }
                                 NavTab.PROFILE -> {
@@ -83,6 +82,7 @@ class MainActivity : ComponentActivity() {
                                             currentTab = NavTab.HOME
                                         },
                                         onLogout = {
+                                            NiraiApi.clearSession()
                                             isAuthenticated = false
                                             currentTab = NavTab.HOME
                                         }
@@ -106,19 +106,16 @@ fun NiraiBottomBar(
     val roleColor = when (currentRole) {
         AppRole.CIVILIAN -> Color(0xFF06B6D4)
         AppRole.POLICE -> Color(0xFF3B82F6)
-        AppRole.DRONE -> Color(0xFF8B5CF6)
     }
 
     val homeIcon = when (currentRole) {
         AppRole.CIVILIAN -> Icons.Default.Warning
         AppRole.POLICE -> Icons.Default.Shield
-        AppRole.DRONE -> Icons.Default.FlightTakeoff
     }
 
     val homeLabel = when (currentRole) {
         AppRole.CIVILIAN -> "SOS"
         AppRole.POLICE -> "DISPATCH"
-        AppRole.DRONE -> "HUD"
     }
 
     Surface(

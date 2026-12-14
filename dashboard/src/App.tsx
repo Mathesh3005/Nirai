@@ -1,6 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { collection, onSnapshot, query, orderBy, getDocs, deleteDoc, doc, updateDoc, setDoc } from 'firebase/firestore';
-import { db } from './firebase';
 import { Header } from './components/Header';
 import { LiveMap } from './components/LiveMap';
 import { AlertQueue } from './components/AlertQueue';
@@ -13,6 +11,7 @@ import { SimulatorControls } from './components/SimulatorControls';
 import { ConnectedDevicesPanel } from './components/ConnectedDevicesPanel';
 import { DashboardAuthScreen, UserSession } from './components/DashboardAuthScreen';
 import { SuperAdminModal } from './components/SuperAdminModal';
+import { WebRtcPlayer } from './components/WebRtcPlayer';
 import { Case, Officer, Drone, AuditLog } from './types';
 import { soundFX } from './utils/audioEffects';
 import { 
@@ -28,8 +27,28 @@ import {
   X
 } from 'lucide-react';
 
-const API_BASE = import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:4000`;
-const WS_URL = import.meta.env.VITE_WS_URL || `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:4000`;
+const API_BASE = import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:8080`;
+const WS_URL = import.meta.env.VITE_WS_URL || `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:8080/v1/core/ws`;
+const MEDIAMTX_WEBRTC_BASE = import.meta.env.VITE_MEDIAMTX_WEBRTC_URL || `${window.location.protocol}//${window.location.hostname}:8889`;
+const IS_DEMO = import.meta.env.VITE_DEMO === '1';
+
+function mapCoreDrone(d: any): Drone {
+  const relayPath = d.videoStream?.relay_path;
+  const whepUrl = relayPath ? `${MEDIAMTX_WEBRTC_BASE}/${relayPath}/whep` : d.whepUrl ?? null;
+  return {
+    id: d.id,
+    name: d.id,
+    type: d.vehicleType === 'multirotor' || d.vehicleType === 'vtol' ? 'mother' : 'child',
+    status: d.flightState === 'enroute' || d.flightState === 'takeoff' ? 'airborne' : d.flightState === 'returning' ? 'returning' : 'docked',
+    batteryPct: Math.round(d.batteryPct ?? 100),
+    altitudeMeters: Math.round(d.altitudeM ?? 0),
+    speedKmh: Math.round((d.speedMps ?? 0) * 3.6),
+    location: d.location ?? { lat: 13.0827, lng: 80.2707 },
+    positionSource: d.positionSource === 'gps' ? 'gps' : 'sim',
+    whepUrl,
+    streamUrl: d.streamUrl ?? null
+  };
+}
 
 // Picture-in-Picture Drone Optical HUD Window (Liquid Glass)
 const FloatingDronePiP: React.FC<{
@@ -66,14 +85,14 @@ const FloatingDronePiP: React.FC<{
       </div>
       {!isMinimized && (
         <div className="relative w-64 h-36 bg-black">
-          {drone.streamUrl?.startsWith('data:image') ? (
-            <img src={drone.streamUrl} alt="Drone Feed" className="w-full h-full object-cover" />
-          ) : (
-            <video src={drone.streamUrl || undefined} autoPlay loop muted playsInline className="w-full h-full object-cover" />
-          )}
-          <div className="absolute top-2 left-2 text-[9px] bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full text-[#30d158] border border-white/10 apple-tabular flex items-center space-x-1">
+          <WebRtcPlayer
+            whepUrl={drone.whepUrl}
+            fallbackUrl={drone.streamUrl}
+            label={drone.positionSource === 'gps' ? 'CARRIED GPS' : 'SIM'}
+          />
+          <div className="absolute top-2 right-2 text-[9px] bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full text-[#30d158] border border-white/10 apple-tabular flex items-center space-x-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[#30d158]"></span>
-            <span>1080p • {drone.batteryPct}% BAT</span>
+            <span>{drone.positionSource === 'gps' ? 'CARRIED' : 'SIM'} • {drone.batteryPct}%</span>
           </div>
           <div className="absolute bottom-2 right-2 text-[9px] bg-black/70 backdrop-blur-md px-2 py-0.5 rounded-full text-white/90 border border-white/10 apple-tabular">
             {drone.location.lat.toFixed(4)}°, {drone.location.lng.toFixed(4)}°
@@ -338,73 +357,35 @@ export function App() {
     }
   };
 
-  // Firestore + WebSocket listeners
+  // Core API + WebSocket listeners (single source of truth; no direct Firestore)
   useEffect(() => {
-    let unsubscribeCases: () => void = () => {};
-    let unsubscribeAudit: () => void = () => {};
+    const token = userSession?.token;
+    if (!token) return;
 
-    try {
-      const casesQuery = query(collection(db, 'cases'));
-      unsubscribeCases = onSnapshot(casesQuery, (snapshot) => {
-        if (!snapshot.empty) {
-          const fbCases: Case[] = snapshot.docs.map(d => {
-            const data = d.data();
-            return {
-              id: data.id || d.id,
-              reporterUserId: data.reporterUserId || 'usr-mobile',
-              reporterName: data.reporterName || 'Civilian User',
-              reporterPhone: data.reporterPhone || '+919876543210',
-              status: data.status || 'raised',
-              location: data.location,
-              address: data.address || 'Emergency SOS Location',
-              severityScore: data.severityScore || 5,
-              createdAt: data.createdAt || new Date().toISOString(),
-              assignedOfficerUserId: data.assignedOfficerUserId || null,
-              assignedOfficerName: data.assignedOfficerName || null,
-              etaSeconds: data.etaSeconds || null,
-              droneId: data.droneId || null,
-              verificationNotes: data.verificationNotes || 'Pending operator verification call.',
-              mediaUrl: data.mediaUrl || undefined,
-              audioData: data.audioData || undefined,
-              decibelLevel: data.decibelLevel || undefined
-            } as Case;
-          }).filter(c => c.location && typeof c.location.lat === 'number' && typeof c.location.lng === 'number');
+    const authHeader = { Authorization: `Bearer ${token}` };
 
-          // Sensory chime on newly arrived SOS
-          fbCases.forEach(c => {
-            if (!knownCaseIdsRef.current.has(c.id) && c.status === 'raised') {
-              soundFX.playSosChime();
-            }
-            knownCaseIdsRef.current.add(c.id);
-          });
+    fetch(`${API_BASE}/v1/cases`, { headers: authHeader })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.cases)) setCases(d.cases);
+      })
+      .catch(console.error);
 
-          setCases(prev => {
-            const fbMap = new Map<string, Case>();
-            fbCases.forEach(c => fbMap.set(c.id, c));
-            prev.forEach(c => { if (!fbMap.has(c.id)) fbMap.set(c.id, c); });
-            return Array.from(fbMap.values());
-          });
+    fetch(`${API_BASE}/v1/drones/fleet`, { headers: authHeader })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.drones) && d.drones.length > 0) {
+          setDrones(d.drones.map(mapCoreDrone));
         }
-      }, (err) => console.warn('Firebase Cases Sync Warning:', err.message));
+      })
+      .catch(console.error);
 
-      const auditQuery = query(collection(db, 'auditLogs'));
-      unsubscribeAudit = onSnapshot(auditQuery, (snapshot) => {
-        if (!snapshot.empty) {
-          const fbLogs: AuditLog[] = snapshot.docs.map(d => d.data() as AuditLog);
-          setAuditLogs(prev => {
-            const m = new Map<string, AuditLog>();
-            prev.forEach(l => m.set(l.id, l));
-            fbLogs.forEach(l => m.set(l.id, l));
-            return Array.from(m.values());
-          });
-        }
-      }, (err) => console.warn('Firebase Audit Sync Warning:', err.message));
-    } catch (e) {
-      console.warn('Firebase listener initialization:', e);
-    }
-
-    fetch(`${API_BASE}/v1/drones/fleet`).then(r => r.json()).then(d => { if (d.success) setDrones(d.drones); }).catch(console.error);
-    fetch(`${API_BASE}/v1/officers/nearby`).then(r => r.json()).then(d => { if (d.success) setOfficers(d.officers); }).catch(console.error);
+    fetch(`${API_BASE}/v1/officers/nearby`, { headers: authHeader })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.officers)) setOfficers(d.officers);
+      })
+      .catch(console.error);
 
     let ws: WebSocket | null = null;
     let reconnectDelay = 1000;
@@ -413,64 +394,66 @@ export function App() {
 
     function connectWs() {
       ws = new WebSocket(WS_URL);
-      ws.onopen = () => { setIsConnected(true); reconnectDelay = 1000; };
+      ws.onopen = () => {
+        setIsConnected(true);
+        reconnectDelay = 1000;
+      };
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data as string);
-          if (msg.type === 'INITIAL_STATE') {
-            setCases(msg.payload.cases);
-            setOfficers(msg.payload.officers);
-            setDrones(msg.payload.drones);
-            setAuditLogs(msg.payload.auditLogs);
-          } else if (msg.type === 'CASE_CREATED') {
+          if (msg.type === 'CASE_CREATED') {
             soundFX.playSosChime();
-            setCases(prev => prev.some(c => c.id === msg.payload.id) ? prev.map(c => c.id === msg.payload.id ? msg.payload : c) : [msg.payload, ...prev]);
+            setCases((prev) =>
+              prev.some((c) => c.id === msg.payload.id)
+                ? prev.map((c) => (c.id === msg.payload.id ? msg.payload : c))
+                : [msg.payload, ...prev]
+            );
             setSelectedCaseId(msg.payload.id);
           } else if (msg.type === 'CASE_UPDATED') {
-            setCases(prev => prev.map(c => c.id === msg.payload.id ? msg.payload : c));
+            setCases((prev) => prev.map((c) => (c.id === msg.payload.id ? msg.payload : c)));
           } else if (msg.type === 'OFFICER_LOCATION_UPDATED') {
-            setOfficers(prev => prev.map(o => o.userId === msg.payload.userId ? msg.payload : o));
+            setOfficers((prev) => prev.map((o) => (o.userId === msg.payload.userId ? msg.payload : o)));
+          } else if (msg.type === 'DRONE_TELEMETRY_UPDATED') {
+            const mapped = mapCoreDrone(msg.payload);
+            setDrones((prev) =>
+              prev.some((d) => d.id === mapped.id)
+                ? prev.map((d) => (d.id === mapped.id ? mapped : d))
+                : [...prev, mapped]
+            );
           } else if (msg.type === 'DRONES_UPDATED') {
-            setDrones(msg.payload);
-          } else if (msg.type === 'DRONE_FRAME_UPDATED') {
-            setDrones(prev => prev.map(d => d.id === msg.payload.droneId ? { ...d, streamUrl: msg.payload.streamUrl } : d));
-          } else if (msg.type === 'DRONE_AUDIO_CHUNK') {
-            setDrones(prev => prev.map(d => d.id === msg.payload.droneId ? {
-              ...d,
-              audioData: msg.payload.audioChunk,
-              decibelLevel: msg.payload.decibelLevel !== undefined ? msg.payload.decibelLevel : d.decibelLevel
-            } : d));
-          } else if (msg.type === 'CASE_FRAME_UPDATED') {
-            setCases(prev => prev.map(c => c.id === msg.payload.caseId ? {
-              ...c,
-              mediaUrl: msg.payload.mediaUrl,
-              audioData: msg.payload.audioData || c.audioData,
-              decibelLevel: msg.payload.decibelLevel !== undefined ? msg.payload.decibelLevel : c.decibelLevel
-            } : c));
-          } else if (msg.type === 'CASE_AUDIO_CHUNK') {
-            setCases(prev => prev.map(c => c.id === msg.payload.caseId ? {
-              ...c,
-              audioData: msg.payload.audioChunk,
-              decibelLevel: msg.payload.decibelLevel !== undefined ? msg.payload.decibelLevel : c.decibelLevel
-            } : c));
-          } else if (msg.type === 'DRONE_TELEMETRY_STREAM') {
-            setDrones(prev => prev.map(d => {
-              if (d.id === msg.payload.mother.id) return { ...d, location: msg.payload.mother.location, batteryPct: msg.payload.mother.batteryPct, speedKmh: msg.payload.mother.speedKmh, altitudeMeters: msg.payload.mother.altitude };
-              if (d.id === msg.payload.child.id) return { ...d, location: msg.payload.child.location, batteryPct: msg.payload.child.batteryPct, speedKmh: msg.payload.child.speedKmh, altitudeMeters: msg.payload.child.altitude };
-              return d;
-            }));
+            const incoming = (Array.isArray(msg.payload) ? msg.payload : [msg.payload]).map(mapCoreDrone);
+            setDrones((prev) => {
+              const byId = new Map(prev.map((d) => [d.id, d]));
+              incoming.forEach((d: Drone) => byId.set(d.id, d));
+              return Array.from(byId.values());
+            });
           } else if (msg.type === 'AUDIT_LOG_ADDED') {
-            setAuditLogs(prev => [msg.payload, ...prev]);
+            setAuditLogs((prev) => [msg.payload, ...prev]);
           }
-        } catch (err) { console.error('WS Parse Error:', err); }
+        } catch (err) {
+          console.error('WS Parse Error:', err);
+        }
       };
-      ws.onclose = () => { setIsConnected(false); if (shouldReconnect) { setTimeout(() => { reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY); connectWs(); }, reconnectDelay); } };
-      ws.onerror = () => { ws?.close(); };
+      ws.onclose = () => {
+        setIsConnected(false);
+        if (shouldReconnect) {
+          setTimeout(() => {
+            reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
+            connectWs();
+          }, reconnectDelay);
+        }
+      };
+      ws.onerror = () => {
+        ws?.close();
+      };
     }
     connectWs();
 
-    return () => { shouldReconnect = false; ws?.close(); unsubscribeCases(); unsubscribeAudit(); };
-  }, []);
+    return () => {
+      shouldReconnect = false;
+      ws?.close();
+    };
+  }, [userSession?.token]);
 
   // Keyboard Shortcuts
   useEffect(() => {
@@ -546,82 +529,70 @@ export function App() {
   const selectedCase = cases.find(c => c.id === selectedCaseId) || null;
   const activeAirborneDrone = drones.find(d => (d.status === 'airborne' || d.streamUrl) && d.type === 'child');
 
+  const authHeaders = () => ({
+    'Content-Type': 'application/json',
+    ...(userSession?.token ? { Authorization: `Bearer ${userSession.token}` } : {})
+  });
+
   const handleVerifyCase = (caseId: string, isFalseAlarm: boolean) => {
     soundFX.playClickTick();
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: isFalseAlarm ? 'false_alarm' : 'verifying', verificationNotes: 'Verified by operator call.' } : c));
-    try { updateDoc(doc(db, 'cases', caseId), { status: isFalseAlarm ? 'false_alarm' : 'verifying', verificationNotes: 'Verified by operator call.' }); } catch (e) {}
-    fetch(`${API_BASE}/v1/cases/${caseId}/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isFalseAlarm, notes: 'Verified by operator call.' }) }).catch(() => {});
+    fetch(`${API_BASE}/v1/cases/${caseId}/verify`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ isFalseAlarm, notes: 'Verified by operator call.' }) }).catch(() => {});
   };
 
   const handleAssignOfficer = (caseId: string, officerUserId: string) => {
     soundFX.playDispatchConfirm();
     const officer = officers.find(o => o.userId === officerUserId);
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'Officer', etaSeconds: 180 } : c));
-    try { updateDoc(doc(db, 'cases', caseId), { status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'Officer', etaSeconds: 180 }); } catch (e) {}
-    fetch(`${API_BASE}/v1/cases/${caseId}/assign`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ officerUserId }) }).catch(() => {});
+    fetch(`${API_BASE}/v1/cases/${caseId}/assign`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ officerUserId }) }).catch(() => {});
   };
 
-  const handleConfirmDispatch = (caseId: string, motherDroneId: string, airspaceConfirmed: boolean) => {
+  const handleConfirmDispatch = (caseId: string, motherDroneId: string, _airspaceConfirmed: boolean) => {
     soundFX.playDispatchConfirm();
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'airborne', droneId: 'drone-c1' } : c));
-    setDrones(prev => prev.map(d => d.id === 'drone-c1' ? { ...d, status: 'airborne', streamUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=600&auto=format&fit=crop&q=60' } : d));
-    try { updateDoc(doc(db, 'cases', caseId), { status: 'airborne', droneId: 'drone-c1' }); } catch (e) {}
-    fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motherDroneId, operatorId: 'Op-#4', airspaceConfirmed }) }).catch(() => {});
+    fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        droneId: motherDroneId || 'drone-sim-01',
+        pilotInCommand: userSession?.name || 'Operator'
+      })
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && d.approvedNow) {
+          setCases((prev) => prev.map((c) => (c.id === caseId ? { ...c, status: 'airborne', droneId: d.mission?.droneId || motherDroneId } : c)));
+        }
+      })
+      .catch(() => {});
     setDispatchModalCaseId(null);
   };
 
   const handleResolveCase = async (caseId: string) => {
     soundFX.playResolveChime();
     setCases(prev => prev.filter(c => c.id !== caseId));
-    try { await updateDoc(doc(db, 'cases', caseId), { status: 'resolved' }); } catch (err) { try { await deleteDoc(doc(db, 'cases', caseId)); } catch (e) {} }
-    fetch(`${API_BASE}/v1/cases/${caseId}/resolve`, { method: 'POST' }).catch(() => {});
+    fetch(`${API_BASE}/v1/cases/${caseId}/resolve`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ notes: 'Resolved by operator.' }) }).catch(() => {});
   };
 
   const handleTriggerSOS = async (reporterName: string, address: string, lat: number, lng: number) => {
+    if (!IS_DEMO) return;
     soundFX.playSosChime();
-    const caseId = `case-${Date.now().toString().slice(-4)}`;
-    const newCase: Case = {
-      id: caseId,
-      reporterUserId: 'usr-mobile',
-      reporterName,
-      reporterPhone: '+919876543210',
-      status: 'raised',
-      location: { lat, lng },
-      address,
-      severityScore: 7,
-      createdAt: new Date().toISOString(),
-      assignedOfficerUserId: null,
-      assignedOfficerName: null,
-      etaSeconds: null,
-      droneId: null,
-      verificationNotes: 'Triggered via C2 Simulator.',
-      mediaUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=600&auto=format&fit=crop&q=60',
-      decibelLevel: 68
-    };
-
-    setCases(prev => [newCase, ...prev.filter(c => c.id !== caseId)]);
-    setSelectedCaseId(caseId);
-
-    try {
-      await setDoc(doc(db, 'cases', caseId), newCase);
-    } catch (e) {}
-
     fetch(`${API_BASE}/v1/sos`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ caseId, reporterName, address, lat, lng })
+      headers: authHeaders(),
+      body: JSON.stringify({ reporterName, address, lat, lng })
     }).catch(() => {});
   };
 
   const handleSimulateOfficerMove = () => {
-    if (!operatorLocation) return;
+    if (!IS_DEMO || !operatorLocation) return;
     const lat = operatorLocation.lat + (Math.random() - 0.5) * 0.01;
     const lng = operatorLocation.lng + (Math.random() - 0.5) * 0.01;
     setOfficers(prev => prev.map(o => o.userId === 'usr-p1' ? { ...o, location: { lat, lng }, lastHeartbeat: new Date().toISOString() } : o));
-    fetch(`${API_BASE}/v1/officers/location`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'usr-p1', lat, lng, onDuty: true }) }).catch(() => {});
+    fetch(`${API_BASE}/v1/officers/location`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ lat, lng, onDuty: true }) }).catch(() => {});
   };
 
   const handleSimulateMediaStream = async (targetCaseId?: string) => {
+    if (!IS_DEMO) return;
     let targetId = targetCaseId || selectedCaseId || cases[0]?.id;
     if (!targetId) {
       targetId = 'case-101';
@@ -662,33 +633,11 @@ export function App() {
 
       const base64Frame = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 
-      // Instant local state update
       setCases(prev => prev.map(c => c.id === targetId ? {
         ...c,
         mediaUrl: base64Frame,
         decibelLevel: decibel
       } : c));
-
-      // Direct Firestore update (every ~1s)
-      if (frameCount % 4 === 1) {
-        try {
-          await updateDoc(doc(db, 'cases', targetId), {
-            mediaUrl: base64Frame,
-            decibelLevel: decibel
-          });
-        } catch (e) {}
-      }
-
-      // Backend call if reachable
-      fetch(`${API_BASE}/v1/cases/${targetId}/stream-frame`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          frameData: base64Frame,
-          audioData: 'data:audio/pcm;base64,AAAA//8=',
-          decibelLevel: decibel
-        })
-      }).catch(() => {});
 
       if (frameCount >= 40) {
         clearInterval(interval);
@@ -696,23 +645,16 @@ export function App() {
     }, 250);
   };
   const handleClearAllRecords = async () => {
-    if (window.confirm('Erase all active cases, audit logs, and hardware telemetry from both Cloud Firestore and server?')) {
+    if (!IS_DEMO) return;
+    if (window.confirm('Erase local demo view state?')) {
       setCases([]); setAuditLogs([]); setSelectedCaseId(null);
       setDrones(prev => prev.map(d => ({ ...d, status: 'docked', altitudeMeters: 0, speedKmh: 0 })));
-      try {
-        const cs = await getDocs(collection(db, 'cases')); cs.forEach(d => deleteDoc(doc(db, 'cases', d.id)));
-        const as2 = await getDocs(collection(db, 'auditLogs')); as2.forEach(d => deleteDoc(doc(db, 'auditLogs', d.id)));
-        const ds = await getDocs(collection(db, 'drones')); ds.forEach(d => deleteDoc(doc(db, 'drones', d.id)));
-      } catch (err) { console.warn('Firestore purge warning:', err); }
-      fetch(`${API_BASE}/v1/cases/clear-all`, { method: 'POST' }).catch(() => {});
-      fetch(`${API_BASE}/v1/drones/ground-all`, { method: 'POST' }).catch(() => {});
     }
   };
   const handleCancelCase = async (caseId: string) => {
     if (window.confirm(`Cancel case ${caseId}? This will mark it as false alarm and recall dispatched units.`)) {
       setCases(prev => prev.filter(c => c.id !== caseId));
-      try { await deleteDoc(doc(db, 'cases', caseId)); } catch (err) { try { await setDoc(doc(db, 'cases', caseId), { status: 'false_alarm', cancelledBy: 'operator-c2' }, { merge: true }); } catch (e) {} }
-      fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cancelledBy: 'operator-c2' }) }).catch(() => {});
+      fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ reason: 'Cancelled by operator' }) }).catch(() => {});
     }
   };
 
@@ -964,14 +906,25 @@ export function App() {
       )}
 
       {/* Tactical Modals */}
-      <AuditLogModal isOpen={isAuditModalOpen} onClose={() => setIsAuditModalOpen(false)} logs={auditLogs} />
-      <SimulatorControls
-        isOpen={isSimulatorOpen}
-        onClose={() => setIsSimulatorOpen(false)}
-        onTriggerSOS={handleTriggerSOS}
-        onSimulateOfficerMove={handleSimulateOfficerMove}
-        onSimulateMediaStream={() => handleSimulateMediaStream()}
+      <AuditLogModal
+        isOpen={isAuditModalOpen}
+        onClose={() => setIsAuditModalOpen(false)}
+        logs={auditLogs}
+        onVerifyAuditChain={async () => {
+          const res = await fetch(`${API_BASE}/v1/audit/verify`, { headers: authHeaders() });
+          if (!res.ok) return { valid: false, checkedCount: 0, brokenAtSeq: 1 };
+          return res.json();
+        }}
       />
+      {IS_DEMO && (
+        <SimulatorControls
+          isOpen={isSimulatorOpen}
+          onClose={() => setIsSimulatorOpen(false)}
+          onTriggerSOS={handleTriggerSOS}
+          onSimulateOfficerMove={handleSimulateOfficerMove}
+          onSimulateMediaStream={() => handleSimulateMediaStream()}
+        />
+      )}
 
       {userSession?.isSuperAdmin && (
         <SuperAdminModal

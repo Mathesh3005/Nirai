@@ -1,0 +1,20 @@
+{
+  "name": "@nirai/contract",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NIRAI drone contract: AsyncAPI, JSON Schemas, and generated TypeScript/Kotlin/Python types",
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "generate:check": "node scripts/generate.mjs --check",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8",
+    "yaml": "^2.6.0"
+  }
+}

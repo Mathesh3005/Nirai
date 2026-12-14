@@ -3,10 +3,14 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import crypto from 'crypto';
-import { db } from './firebaseAdmin.js';
+import { auth, db } from './firebaseAdmin.js';
 
 const app = express();
-app.use(cors());
+app.use(cors({
+  origin: process.env.NODE_ENV === 'production'
+    ? (process.env.CORS_ORIGIN || false)
+    : true
+}));
 app.use(express.json({ limit: '10mb' }));
 
 const PORT = 4000;
@@ -149,11 +153,39 @@ function calculateDistanceKm(lat1, lon1, lat2, lon2) {
 function broadcast(type, payload) {
   const message = JSON.stringify({ type, payload, timestamp: new Date().toISOString() });
   wss.clients.forEach(client => {
-    if (client.readyState === WebSocket.OPEN) {
+    if (client.readyState === WebSocket.OPEN && client.isAuthenticated === true) {
       client.send(message);
     }
   });
 }
+
+// Browser WebSocket APIs cannot set Authorization headers. Require the client to
+// send its Firebase ID token in the first message (never in the URL), and do not
+// deliver any case, location, or media events before that succeeds.
+wss.on('connection', (client) => {
+  client.isAuthenticated = false;
+  const timeout = setTimeout(() => client.close(4401, 'Authentication required'), 5000);
+  client.once('message', async (raw) => {
+    try {
+      const message = JSON.parse(raw.toString());
+      const decoded = auth && typeof message.token === 'string'
+        ? await auth.verifyIdToken(message.token, true)
+        : null;
+      const role = decoded?.role || decoded?.role_name;
+      if (!decoded || !['police', 'operator', 'admin'].includes(role)) {
+        clearTimeout(timeout);
+        client.close(4403, 'Invalid authentication');
+        return;
+      }
+      client.isAuthenticated = true;
+      client.userRole = role;
+      clearTimeout(timeout);
+    } catch (_error) {
+      clearTimeout(timeout);
+      client.close(4403, 'Invalid authentication');
+    }
+  });
+});
 
 function objectToFirestoreFields(obj) {
   const fields = {};
@@ -169,23 +201,25 @@ function objectToFirestoreFields(obj) {
 
 function syncToFirebase(coll, id, data) {
   try {
-    const apiKey = 'AIzaSyBKYowgbbyApg-jbjJUwXQh69DHtxKJUvU';
-    const projectId = 'siteon-47a8f';
-    const fields = objectToFirestoreFields(data);
+    const apiKey = process.env.FIREBASE_WEB_API_KEY;
+    const projectId = process.env.FIREBASE_PROJECT_ID;
+    if (apiKey && projectId) {
+      const fields = objectToFirestoreFields(data);
 
-    fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${coll}/${id}?key=${apiKey}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields })
-    }).then(res => {
-      if (res.status === 404) {
-        fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${coll}?key=${apiKey}&documentId=${id}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fields })
-        }).catch(() => {});
-      }
-    }).catch(() => {});
+      fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${coll}/${id}?key=${apiKey}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      }).then(res => {
+        if (res.status === 404) {
+          fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${coll}?key=${apiKey}&documentId=${id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fields })
+          }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
 
     if (db) {
       db.collection(coll).doc(id).set(data, { merge: true }).catch(() => {});
@@ -264,27 +298,40 @@ app.get('/health', (req, res) => {
 
 // Auth OTP Request & Verify Mock
 app.post('/v1/auth/otp/request', (req, res) => {
-  const { phone } = req.body;
-  res.json({ success: true, message: `OTP sent to ${phone}`, reqId: `req-${Date.now()}` });
+  res.status(503).json({ success: false, error: 'Phone authentication is not configured. Use a verified Firebase Authentication flow.' });
 });
 
 app.post('/v1/auth/otp/verify', (req, res) => {
-  const { phone, code, role } = req.body;
-  const user = state.users.find(u => u.phone === phone) || {
-    id: `usr-${Date.now()}`,
-    phone,
-    role: role || 'civilian',
-    name: role === 'police' ? 'Officer (New)' : 'Civilian User'
-  };
-  res.json({
-    success: true,
-    token: `jwt-token-mock-${user.id}`,
-    user
-  });
+  res.status(503).json({ success: false, error: 'Mock OTP login is disabled. Supply a verified Firebase ID token.' });
 });
 
+// All operational API routes require a server-verified Firebase ID token.
+// Role claims are trusted only after verifyIdToken succeeds; request-body roles are never used.
+app.use('/v1', async (req, res, next) => {
+  if (req.path.startsWith('/auth/otp/')) return next();
+  const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+  if (!match || !auth) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    const decoded = await auth.verifyIdToken(match[1], true);
+    const role = decoded.role || decoded.role_name;
+    if (typeof role !== 'string' || !['civilian', 'police', 'operator', 'admin', 'drone'].includes(role)) {
+      return res.status(403).json({ error: 'A server-assigned role claim is required' });
+    }
+    req.user = { uid: decoded.uid, role };
+    return next();
+  } catch (_error) {
+    return res.status(401).json({ error: 'Invalid or expired authentication token' });
+  }
+});
+
+function requireRole(...roles) {
+  return (req, res, next) => roles.includes(req.user?.role)
+    ? next()
+    : res.status(403).json({ error: 'Insufficient role' });
+}
+
 // Raise SOS (Civilian Mode trigger)
-app.post('/v1/sos', (req, res) => {
+app.post('/v1/sos', requireRole('civilian'), (req, res) => {
   const { caseId: reqCaseId, lat, lng, address, reporterName, reporterPhone, mediaUrl, reporterPhotoUrl } = req.body;
   const targetId = reqCaseId || `case-${Date.now().toString().slice(-4)}`;
 
@@ -330,12 +377,12 @@ app.post('/v1/sos', (req, res) => {
 });
 
 // Get Active Cases
-app.get('/v1/cases', (req, res) => {
+app.get('/v1/cases', requireRole('police', 'operator', 'admin'), (req, res) => {
   res.json({ success: true, cases: state.cases });
 });
 
 // Verify Case
-app.post('/v1/cases/:id/verify', (req, res) => {
+app.post('/v1/cases/:id/verify', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const { isFalseAlarm, notes } = req.body;
   const caseItem = state.cases.find(c => c.id === id);
@@ -357,7 +404,7 @@ app.post('/v1/cases/:id/verify', (req, res) => {
 });
 
 // Get Officers & Rank Nearby
-app.get('/v1/officers/nearby', (req, res) => {
+app.get('/v1/officers/nearby', requireRole('police', 'operator', 'admin'), (req, res) => {
   const { lat, lng } = req.query;
   const targetLat = lat ? parseFloat(lat) : 13.0827;
   const targetLng = lng ? parseFloat(lng) : 80.2707;
@@ -380,7 +427,7 @@ app.get('/v1/officers/nearby', (req, res) => {
 });
 
 // Assign Police Officer to Case
-app.post('/v1/cases/:id/assign', (req, res) => {
+app.post('/v1/cases/:id/assign', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const { officerUserId } = req.body;
   const caseItem = state.cases.find(c => c.id === id);
@@ -402,7 +449,7 @@ app.post('/v1/cases/:id/assign', (req, res) => {
 });
 
 // Operator Confirmed Drone Dispatch (Human-in-the-loop)
-app.post('/v1/cases/:id/dispatch-drone', (req, res) => {
+app.post('/v1/cases/:id/dispatch-drone', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const { motherDroneId, operatorId, airspaceConfirmed } = req.body;
 
@@ -442,11 +489,14 @@ app.post('/v1/cases/:id/dispatch-drone', (req, res) => {
 });
 
 // Cancel Case (Civilian / Operator)
-app.post('/v1/cases/:id/cancel', (req, res) => {
+app.post('/v1/cases/:id/cancel', requireRole('civilian', 'operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const { cancelledBy } = req.body;
   const caseItem = state.cases.find(c => c.id === id);
   if (!caseItem) return res.status(404).json({ error: 'Case not found' });
+  if (req.user.role === 'civilian' && caseItem.reporterUserId !== req.user.uid) {
+    return res.status(403).json({ error: 'Cannot cancel another user\'s case' });
+  }
   if (caseItem.status === 'resolved' || caseItem.status === 'false_alarm') {
     return res.status(400).json({ error: 'Case already closed' });
   }
@@ -478,7 +528,7 @@ app.post('/v1/cases/:id/cancel', (req, res) => {
 });
 
 // Resolve Case
-app.post('/v1/cases/:id/resolve', (req, res) => {
+app.post('/v1/cases/:id/resolve', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const caseItem = state.cases.find(c => c.id === id);
   if (!caseItem) return res.status(404).json({ error: 'Case not found' });
@@ -516,7 +566,7 @@ app.post('/v1/cases/:id/resolve', (req, res) => {
 });
 
 // Update Officer Duty / Heartbeat
-app.post('/v1/officers/location', (req, res) => {
+app.post('/v1/officers/location', requireRole('police', 'operator', 'admin'), (req, res) => {
   const { userId, lat, lng, onDuty } = req.body;
   let officer = state.officers.find(o => o.userId === userId);
   if (!officer) {
@@ -541,7 +591,7 @@ app.post('/v1/officers/location', (req, res) => {
 });
 
 // Get Single Case Details
-app.get('/v1/cases/:id', (req, res) => {
+app.get('/v1/cases/:id', requireRole('police', 'operator', 'admin'), (req, res) => {
   const caseItem = state.cases.find(c => c.id === req.params.id);
   if (!caseItem) return res.status(404).json({ success: false, error: 'Case not found' });
   const assignedOfficer = state.officers.find(o => o.userId === caseItem.assignedOfficerUserId);
@@ -555,7 +605,7 @@ app.get('/v1/cases/:id', (req, res) => {
 });
 
 // Toggle Officer Duty Status
-app.post('/v1/officers/:id/duty', (req, res) => {
+app.post('/v1/officers/:id/duty', requireRole('operator', 'admin'), (req, res) => {
   const { onDuty } = req.body;
   let officer = state.officers.find(o => o.userId === req.params.id || o.badgeId === req.params.id);
   if (!officer) return res.status(404).json({ success: false, error: 'Officer not found' });
@@ -568,12 +618,12 @@ app.post('/v1/officers/:id/duty', (req, res) => {
 });
 
 // Get Drone Fleet
-app.get('/v1/drones/fleet', (req, res) => {
+app.get('/v1/drones/fleet', requireRole('police', 'operator', 'admin'), (req, res) => {
   res.json({ success: true, drones: state.drones });
 });
 
 // Mobile Drone Node Telemetry Endpoint (Simulated Hardware via Smartphone)
-app.post('/v1/drones/telemetry', (req, res) => {
+app.post('/v1/drones/telemetry', requireRole('drone', 'operator', 'admin'), (req, res) => {
   const { droneId, lat, lng, altitudeMeters, batteryPct, status } = req.body;
   const targetId = droneId || 'drone-c1';
   let drone = state.drones.find(d => d.id === targetId);
@@ -605,7 +655,7 @@ app.post('/v1/drones/telemetry', (req, res) => {
 });
 
 // Mobile Drone Live Camera Frame Stream Endpoint
-app.post('/v1/drones/stream-frame', (req, res) => {
+app.post('/v1/drones/stream-frame', requireRole('drone', 'operator', 'admin'), (req, res) => {
   const { droneId, frameData, audioData, decibelLevel } = req.body;
   const targetId = droneId || 'drone-c1';
 
@@ -649,7 +699,7 @@ app.post('/v1/drones/stream-frame', (req, res) => {
 });
 
 // Dedicated Civilian / Incident Scene Live Video & Audio Stream Endpoint
-app.post('/v1/cases/:id/stream-frame', (req, res) => {
+app.post('/v1/cases/:id/stream-frame', requireRole('police', 'operator', 'admin', 'drone'), (req, res) => {
   const caseId = req.params.id;
   const { frameData, audioData, decibelLevel } = req.body;
 
@@ -683,7 +733,7 @@ app.post('/v1/cases/:id/stream-frame', (req, res) => {
 });
 
 // Dedicated Incident Scene Live Audio Chunk Stream Endpoint
-app.post('/v1/cases/:id/stream-audio', (req, res) => {
+app.post('/v1/cases/:id/stream-audio', requireRole('police', 'operator', 'admin', 'drone'), (req, res) => {
   const caseId = req.params.id;
   const { audioData, decibelLevel } = req.body;
 
@@ -698,7 +748,7 @@ app.post('/v1/cases/:id/stream-audio', (req, res) => {
 });
 
 // Erase All Data & Hardware Reset Endpoint
-app.post('/v1/cases/clear-all', (req, res) => {
+app.post('/v1/cases/clear-all', requireRole('admin'), (req, res) => {
   state.cases = [];
   state.auditLogs = [];
   state.drones.forEach(d => {
@@ -718,7 +768,7 @@ app.post('/v1/cases/clear-all', (req, res) => {
 });
 
 // Recall Specific Drone
-app.post('/v1/drones/:id/recall', (req, res) => {
+app.post('/v1/drones/:id/recall', requireRole('operator', 'admin'), (req, res) => {
   const drone = state.drones.find(d => d.id === req.params.id);
   if (!drone) return res.status(404).json({ success: false, error: 'Drone not found' });
 
@@ -735,7 +785,7 @@ app.post('/v1/drones/:id/recall', (req, res) => {
 });
 
 // Ground All Drones — Master Emergency Override
-app.post('/v1/drones/ground-all', (req, res) => {
+app.post('/v1/drones/ground-all', requireRole('admin'), (req, res) => {
   // Clear all active flight simulations
   for (const [caseId, interval] of flightIntervals.entries()) {
     clearInterval(interval);
@@ -768,7 +818,7 @@ app.post('/v1/drones/ground-all', (req, res) => {
 });
 
 // Proximity Geo Radius Query (§15)
-app.get('/v1/geo/nearby', (req, res) => {
+app.get('/v1/geo/nearby', requireRole('police', 'operator', 'admin'), (req, res) => {
   const { lat, lng, radius, role } = req.query;
   const centerLat = lat ? parseFloat(lat) : 13.0827;
   const centerLng = lng ? parseFloat(lng) : 80.2707;
@@ -849,7 +899,12 @@ function startSimulatedDroneFlight(targetCase, mother, child) {
 }
 
 // Start Server
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[NIRAI Backend] Running on http://0.0.0.0:${PORT}`);
-  console.log(`[NIRAI WebSocket] Gateway active on ws://0.0.0.0:${PORT}`);
-});
+const listenPort = Number(process.env.PORT) || PORT;
+if (process.env.NODE_ENV !== 'test') {
+  server.listen(listenPort, '0.0.0.0', () => {
+    console.log(`[NIRAI Backend] Running on http://0.0.0.0:${listenPort}`);
+    console.log(`[NIRAI WebSocket] Gateway active on ws://0.0.0.0:${listenPort}`);
+  });
+}
+
+export { app, server, wss };

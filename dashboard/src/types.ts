@@ -1,4 +1,4 @@
-export type CaseStatus = 
+export type CaseStatus =
   | 'raised'
   | 'verifying'
   | 'unit_assigned'
@@ -58,7 +58,9 @@ export interface Drone {
   location: Location;
   homeLocation?: Location;
   parentMotherId?: string;
+  positionSource?: 'gps' | 'sim';
   streamUrl?: string | null;
+  whepUrl?: string | null;
   audioData?: string;
   decibelLevel?: number;
 }

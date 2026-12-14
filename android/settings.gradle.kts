@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NIRAI"
-include(":app")
+include(":app", ":common", ":drone")

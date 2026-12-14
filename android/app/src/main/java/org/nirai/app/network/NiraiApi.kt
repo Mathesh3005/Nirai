@@ -5,15 +5,122 @@ import kotlinx.coroutines.withContext
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
+
+data class OtpRequestResult(
+    val reqId: String,
+    val devOtp: String?
+)
+
+data class AuthResult(
+    val token: String,
+    val userId: String,
+    val displayName: String,
+    val role: String
+)
 
 /**
- * NIRAI C2 HTTP Client — dual-path Firebase Firestore + Local Backend.
+ * NIRAI C2 HTTP Client — communicates exclusively with the NIRAI API gateway.
  */
 object NiraiApi {
 
-    var BASE_URL = "http://10.0.2.2:4000"
-    private const val FIREBASE_API_KEY = "AIzaSyBKYowgbbyApg-jbjJUwXQh69DHtxKJUvU"
-    private const val FIREBASE_PROJECT_ID = "siteon-47a8f"
+    var BASE_URL = "http://10.0.2.2:8080"
+
+    @Volatile
+    var authToken: String? = null
+        private set
+
+    @Volatile
+    var currentUserId: String? = null
+        private set
+
+    @Volatile
+    var currentUserRole: String = "civilian"
+        private set
+
+    fun clearSession() {
+        authToken = null
+        currentUserId = null
+        currentUserRole = "civilian"
+    }
+
+    private fun jsonEscape(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+
+    private fun applyAuth(conn: HttpURLConnection) {
+        authToken?.let { token ->
+            conn.setRequestProperty("Authorization", "Bearer $token")
+        }
+    }
+
+    suspend fun requestOtp(phone: String, displayName: String? = null): OtpRequestResult? =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/v1/auth/otp/request")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val namePart = if (!displayName.isNullOrBlank()) """, "displayName": "${jsonEscape(displayName)}"""" else ""
+                val body = """{"phone": "${jsonEscape(phone)}"$namePart}"""
+                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
+                val code = conn.responseCode
+                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.readText().orEmpty()
+                conn.disconnect()
+                if (code !in 200..299) return@withContext null
+
+                val reqId = Regex(""""reqId"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
+                val devOtp = Regex(""""devOtp"\s*:\s*"(\d{6})"""").find(response)?.groupValues?.get(1)
+                OtpRequestResult(reqId = reqId, devOtp = devOtp)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
+
+    suspend fun verifyOtp(phone: String, code: String, name: String? = null): AuthResult? =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = URL("$BASE_URL/v1/auth/otp/verify")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val namePart = if (!name.isNullOrBlank()) """, "name": "${jsonEscape(name)}"""" else ""
+                val body = """{"phone": "${jsonEscape(phone)}", "code": "${jsonEscape(code)}"$namePart}"""
+                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
+                val status = conn.responseCode
+                val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.readText().orEmpty()
+                conn.disconnect()
+                if (status !in 200..299) return@withContext null
+
+                val token = Regex(""""token"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                    ?: return@withContext null
+                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
+                val displayName = Regex(""""name"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "Citizen"
+                val role = Regex(""""role"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "civilian"
+
+                authToken = token
+                currentUserId = userId
+                currentUserRole = role
+                AuthResult(token = token, userId = userId, displayName = displayName, role = role)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
 
     /**
      * Returns the caseId on success, null on failure.
@@ -25,43 +132,44 @@ object NiraiApi {
         reporterPhone: String,
         address: String
     ): String? = withContext(Dispatchers.IO) {
-        val caseId = "case-${System.currentTimeMillis().toString().takeLast(4)}"
+        val idempotencyKey = UUID.randomUUID().toString()
 
-        // 1. Firebase Firestore direct write for instant global sync
-        postSosToFirebase(caseId, lat, lng, reporterName, reporterPhone, address)
-
-        // 2. Local/LAN backend
         try {
             val url = URL("$BASE_URL/v1/sos")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Idempotency-Key", idempotencyKey)
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 4000
                 readTimeout = 4000
             }
             val body = """
                 {
-                    "caseId": "$caseId",
+                    "idempotencyKey": "$idempotencyKey",
                     "lat": $lat,
                     "lng": $lng,
-                    "reporterName": "$reporterName",
-                    "reporterPhone": "$reporterPhone",
-                    "address": "$address"
+                    "reporterName": "${jsonEscape(reporterName)}",
+                    "reporterPhone": "${jsonEscape(reporterPhone)}",
+                    "address": "${jsonEscape(address)}"
                 }
             """.trimIndent()
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                return@withContext null
+            }
             val response = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
-            // Try to extract caseId from response JSON
             val idMatch = Regex(""""caseId"\s*:\s*"([^"]+)"""").find(response)
             val backendCaseId = idMatch?.groupValues?.get(1)
-            // Also try the nested case.id
-            val caseIdMatch = Regex(""""id"\s*:\s*"(case-[^"]+)"""").find(response)
-            backendCaseId ?: caseIdMatch?.groupValues?.get(1) ?: caseId
+            val caseIdMatch = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)
+            backendCaseId ?: caseIdMatch?.groupValues?.get(1)
         } catch (e: Exception) {
             e.printStackTrace()
-            caseId
+            null
         }
     }
 
@@ -69,101 +177,24 @@ object NiraiApi {
      * Cancel an active SOS case.
      */
     suspend fun cancelCase(caseId: String, cancelledBy: String = "civilian"): Boolean = withContext(Dispatchers.IO) {
-        // Cancel on Firebase
-        cancelCaseOnFirebase(caseId, cancelledBy)
-
-        // Cancel on local backend
         try {
             val url = URL("$BASE_URL/v1/cases/$caseId/cancel")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 4000
                 readTimeout = 4000
             }
-            val body = """{"cancelledBy": "$cancelledBy"}"""
+            val body = """{"reason": "Cancelled by ${jsonEscape(cancelledBy)}"}"""
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
             val code = conn.responseCode
             conn.disconnect()
             code in 200..299
         } catch (e: Exception) {
             e.printStackTrace()
-            true // Firebase cancel already succeeded
-        }
-    }
-
-    private fun cancelCaseOnFirebase(caseId: String, cancelledBy: String) {
-        try {
-            val firestoreUrl = URL("https://firestore.googleapis.com/v1/projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/cases/$caseId?key=$FIREBASE_API_KEY&updateMask.fieldPaths=status&updateMask.fieldPaths=cancelledBy&updateMask.fieldPaths=verificationNotes")
-            val conn = (firestoreUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "PATCH"
-                setRequestProperty("Content-Type", "application/json")
-                doOutput = true
-                connectTimeout = 5000
-                readTimeout = 5000
-            }
-            val body = """
-                {
-                    "fields": {
-                        "status": { "stringValue": "false_alarm" },
-                        "cancelledBy": { "stringValue": "$cancelledBy" },
-                        "verificationNotes": { "stringValue": "Cancelled by $cancelledBy" }
-                    }
-                }
-            """.trimIndent()
-            OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-            conn.responseCode
-            conn.disconnect()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun postSosToFirebase(
-        caseId: String,
-        lat: Double,
-        lng: Double,
-        reporterName: String,
-        reporterPhone: String,
-        address: String
-    ) {
-        try {
-            val firestoreUrl = URL("https://firestore.googleapis.com/v1/projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/cases?key=$FIREBASE_API_KEY&documentId=$caseId")
-            val conn = (firestoreUrl.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                doOutput = true
-                connectTimeout = 5000
-                readTimeout = 5000
-            }
-            val body = """
-                {
-                    "fields": {
-                        "id": { "stringValue": "$caseId" },
-                        "reporterUserId": { "stringValue": "usr-mobile" },
-                        "reporterName": { "stringValue": "$reporterName" },
-                        "reporterPhone": { "stringValue": "$reporterPhone" },
-                        "status": { "stringValue": "raised" },
-                        "address": { "stringValue": "$address" },
-                        "severityScore": { "integerValue": "5" },
-                        "createdAt": { "stringValue": "${java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())}" },
-                        "location": {
-                            "mapValue": {
-                                "fields": {
-                                    "lat": { "doubleValue": $lat },
-                                    "lng": { "doubleValue": $lng }
-                                }
-                            }
-                        }
-                    }
-                }
-            """.trimIndent()
-            OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-            conn.responseCode
-            conn.disconnect()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            false
         }
     }
 
@@ -178,20 +209,22 @@ object NiraiApi {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 5000
                 readTimeout = 5000
             }
             val body = """
                 {
-                    "userId": "$userId",
+                    "userId": "${jsonEscape(userId)}",
                     "lat": $lat,
                     "lng": $lng,
                     "onDuty": $onDuty
                 }
             """.trimIndent()
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-            val response = conn.inputStream.bufferedReader().readText()
+            val code = conn.responseCode
+            val response = if (code in 200..299) conn.inputStream.bufferedReader().readText() else null
             conn.disconnect()
             response
         } catch (e: Exception) {
@@ -213,18 +246,19 @@ object NiraiApi {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 5000
                 readTimeout = 5000
             }
             val body = """
                 {
-                    "droneId": "$droneId",
+                    "droneId": "${jsonEscape(droneId)}",
                     "lat": $lat,
                     "lng": $lng,
                     "altitudeMeters": $altitudeMeters,
                     "batteryPct": $batteryPct,
-                    "status": "$status"
+                    "status": "${jsonEscape(status)}"
                 }
             """.trimIndent()
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
@@ -246,13 +280,15 @@ object NiraiApi {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 5000
                 readTimeout = 5000
             }
-            val body = """{"officerUserId": "$officerUserId"}"""
+            val body = """{"officerUserId": "${jsonEscape(officerUserId)}"}"""
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-            val response = conn.inputStream.bufferedReader().readText()
+            val code = conn.responseCode
+            val response = if (code in 200..299) conn.inputStream.bufferedReader().readText() else null
             conn.disconnect()
             response
         } catch (e: Exception) {
@@ -266,10 +302,12 @@ object NiraiApi {
             val url = URL("$BASE_URL/v1/cases")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                applyAuth(this)
                 connectTimeout = 5000
                 readTimeout = 5000
             }
-            val response = conn.inputStream.bufferedReader().readText()
+            val code = conn.responseCode
+            val response = if (code in 200..299) conn.inputStream.bufferedReader().readText() else null
             conn.disconnect()
             response
         } catch (e: Exception) {
@@ -278,10 +316,6 @@ object NiraiApi {
         }
     }
 
-    /**
-     * Send live optical video frame and acoustic audio chunk from mobile node.
-     * Supports both drone node IDs (e.g. "drone-c1") and SOS case IDs (e.g. "case-101").
-     */
     suspend fun sendDroneFrame(
         droneId: String,
         frameBase64: String,
@@ -293,13 +327,14 @@ object NiraiApi {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 3000
                 readTimeout = 3000
             }
             val audioPart = if (audioBase64 != null) """, "audioData": "$audioBase64"""" else ""
             val dbPart = if (decibelLevel != null) """, "decibelLevel": $decibelLevel""" else ""
-            val body = """{"droneId": "$droneId", "frameData": "$frameBase64"$audioPart$dbPart}"""
+            val body = """{"droneId": "${jsonEscape(droneId)}", "frameData": "$frameBase64"$audioPart$dbPart}"""
 
             OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
             val code = conn.responseCode
@@ -310,9 +345,6 @@ object NiraiApi {
         }
     }
 
-    /**
-     * Send dedicated civilian scene video frame and acoustic audio buffer to SOS case endpoint.
-     */
     suspend fun sendCaseMediaFeed(
         caseId: String,
         frameBase64: String?,
@@ -324,6 +356,7 @@ object NiraiApi {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                applyAuth(this)
                 doOutput = true
                 connectTimeout = 3000
                 readTimeout = 3000
@@ -344,15 +377,20 @@ object NiraiApi {
 
     /**
      * Fetch a single case by ID. Returns Triple(status, assignedOfficerName, etaSeconds) or null.
-     * Dual-path enabled: falls back to direct Cloud Firestore REST query if local C2 backend is offline.
      */
     suspend fun getCaseById(caseId: String): Triple<String, String?, String?>? = withContext(Dispatchers.IO) {
         try {
             val url = URL("$BASE_URL/v1/cases/$caseId")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                applyAuth(this)
                 connectTimeout = 5000
                 readTimeout = 5000
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                return@withContext null
             }
             val response = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
@@ -367,30 +405,8 @@ object NiraiApi {
 
             Triple(status, officer, eta)
         } catch (e: Exception) {
-            // Local backend offline/unreachable -> Fallback to direct Firebase REST API
-            try {
-                val firestoreUrl = URL("https://firestore.googleapis.com/v1/projects/$FIREBASE_PROJECT_ID/databases/(default)/documents/cases/$caseId?key=$FIREBASE_API_KEY")
-                val conn = (firestoreUrl.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                }
-                val response = conn.inputStream.bufferedReader().readText()
-                conn.disconnect()
-
-                val statusMatch = Regex(""""status"\s*:\s*\{\s*"stringValue"\s*:\s*"([^"]+)"""").find(response)
-                val officerMatch = Regex(""""assignedOfficerName"\s*:\s*\{\s*"stringValue"\s*:\s*"([^"]+)"""").find(response)
-                val etaMatch = Regex(""""etaSeconds"\s*:\s*\{\s*"(integerValue|doubleValue)"\s*:\s*"([^"]+)"""").find(response)
-
-                val status = statusMatch?.groupValues?.get(1) ?: return@withContext null
-                val officer = officerMatch?.groupValues?.get(1)
-                val eta = etaMatch?.groupValues?.get(2)
-
-                Triple(status, officer, eta)
-            } catch (e2: Exception) {
-                e2.printStackTrace()
-                null
-            }
+            e.printStackTrace()
+            null
         }
     }
 }

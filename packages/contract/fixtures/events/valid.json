@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "event_id": "550e8400-e29b-41d4-a716-446655440001",
+  "drone_id": "drone-sim-01",
+  "jurisdiction": "tn-chennai",
+  "timestamp": "2026-12-12T10:00:05Z",
+  "event_type": "takeoff",
+  "severity": "info",
+  "mission_id": "550e8400-e29b-41d4-a716-446655440010",
+  "details": {
+    "target_altitude_m": 35
+  }
+}

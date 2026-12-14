@@ -29,7 +29,7 @@ export const SuperAdminModal: React.FC<SuperAdminModalProps> = ({
   const [revokedNodeIds, setRevokedNodeIds] = useState<Set<string>>(new Set());
 
   const [dashboardUsers, setDashboardUsers] = useState([
-    { id: 'usr-admin', name: 'Senthil Akilan', email: 'senthilakilan47@gmail.com', role: 'SUPER ADMIN', zone: 'ALL SECTORS', status: 'ACTIVE' },
+    { id: 'usr-admin', name: 'Control Room Admin', email: 'admin@nirai.local', role: 'SUPER ADMIN', zone: 'ALL SECTORS', status: 'ACTIVE' },
     { id: 'usr-op1', name: 'Insp. R. Arumugam', email: 'arumugam@police.tn.gov.in', role: 'OPERATOR', zone: 'Zone 1 — Central', status: 'ACTIVE' },
     { id: 'usr-op2', name: 'Sub-Insp. K. Valli', email: 'valli@police.tn.gov.in', role: 'FIELD COMMANDER', zone: 'Zone 2 — T. Nagar', status: 'ACTIVE' },
     { id: 'usr-op3', name: 'Drone Pilot Alpha', email: 'pilot.alpha@nirai.app', role: 'DRONE OPERATOR', zone: 'Zone 1 — Central', status: 'ACTIVE' }

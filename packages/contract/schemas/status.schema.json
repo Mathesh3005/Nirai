@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nirai.local/schemas/v1/status.schema.json",
+  "title": "DroneStatus",
+  "description": "Online/offline presence marker (used as MQTT Last Will and Testament).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "drone_id",
+    "jurisdiction",
+    "timestamp",
+    "online",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "drone_id": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9_-]+$" },
+    "jurisdiction": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9-]+$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "online": { "type": "boolean" },
+    "reason": {
+      "type": "string",
+      "enum": ["online", "clean_disconnect", "unexpected_disconnect"]
+    }
+  }
+}
