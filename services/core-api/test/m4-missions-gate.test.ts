@@ -344,6 +344,17 @@ describe('M4 Missions, Signed Approval Gate, Failsafes & 1000-Cmd Fuzz', () => {
     expect(publishedCmds).toHaveLength(2);
   });
 
+  it('requires persistent mission keys in production unless explicitly using temporary ephemeral keys', () => {
+    expect(() => loadOrGenerateApprovalKeyPair({ NODE_ENV: 'production' })).toThrow(/required in production/);
+    const temporary = loadOrGenerateApprovalKeyPair({
+      NODE_ENV: 'production',
+      ALLOW_EPHEMERAL_APPROVAL_KEYS: 'true'
+    });
+    expect(temporary.publicKeyId).toContain('ephemeral');
+    expect(temporary.publicKeyPem).toContain('BEGIN PUBLIC KEY');
+    expect(temporary.privateKeyPem).toContain('BEGIN PRIVATE KEY');
+  });
+
   it('Gate Fuzz Test: 1,000 malformed or unauthorized launch commands produce 0 launches', async () => {
     const op1Token = await loginOp('op1@nirai.local', 'OpPass1!2026', OP1_TOTP);
     const civToken = signJwt(civId, 'civilian');

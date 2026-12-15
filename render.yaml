@@ -5,7 +5,7 @@ services:
     runtime: node
     branch: v2
     region: singapore
-    plan: starter
+    plan: free
     buildCommand: npm --prefix services/core-api ci && npm --prefix services/core-api run build
     startCommand: npm --prefix services/core-api start
     healthCheckPath: /health
@@ -28,10 +28,6 @@ services:
         generateValue: true
       - key: INTEGRATION_HMAC_SECRET
         generateValue: true
-      - key: APPROVAL_PUBLIC_KEY_PEM
-        sync: false
-      - key: APPROVAL_PRIVATE_KEY_PEM
-        sync: false
       - key: BOOTSTRAP_ADMIN_EMAIL
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD
@@ -40,6 +36,8 @@ services:
         value: https://nirai-dashboard.onrender.com
       - key: TOTP_ENABLED
         value: "false"
+      - key: ALLOW_EPHEMERAL_APPROVAL_KEYS
+        value: "true"
 
   # Dashboard is a static SPA and can stay free without an always-on process.
   - type: web
@@ -58,7 +56,6 @@ databases:
   - name: nirai-core-db
     databaseName: nirai_core_db
     user: nirai_core_db_user
-    plan: basic_256mb
-    diskSizeGB: 1
+    plan: free
     region: singapore
     postgresMajorVersion: 16

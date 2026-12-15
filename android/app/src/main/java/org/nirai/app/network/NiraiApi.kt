@@ -65,8 +65,9 @@ object NiraiApi {
                     setRequestProperty("Authorization", "Bearer $firebaseIdToken")
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("Content-Type", "application/json")
-                    connectTimeout = 10000
-                    readTimeout = 10000
+                    // Free Render instances may cold-start on the first login request.
+                    connectTimeout = 20000
+                    readTimeout = 90000
                     doOutput = true
                 }
                 val safeName = displayName?.trim()?.takeIf { it.isNotEmpty() }
@@ -121,8 +122,9 @@ object NiraiApi {
                 setRequestProperty("Idempotency-Key", idempotencyKey)
                 applyAuth(this)
                 doOutput = true
-                connectTimeout = 4000
-                readTimeout = 4000
+                // A first SOS can wake a sleeping free Render API; wait for a confirmed response.
+                connectTimeout = 20000
+                readTimeout = 90000
             }
             val body = """
                 {
