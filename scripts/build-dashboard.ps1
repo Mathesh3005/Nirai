@@ -38,6 +38,8 @@ try {
         throw "Dashboard build failed with exit code $LASTEXITCODE"
     }
     Write-Host '[build-dashboard] Dashboard build succeeded.'
+    Write-Host '[build-dashboard] Starting and opening dashboard at http://localhost:4173...'
+    npm run preview -- --port 4173 --open
 }
 finally {
     Pop-Location

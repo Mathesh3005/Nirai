@@ -2,7 +2,7 @@ name: NIRAI CI
 
 on:
   push:
-    branches: ["main", "master", "feat/*", "fix/*", "slice/*"]
+    branches: ["main", "U1", "feat/*", "fix/*", "slice/*"]
   pull_request:
 
 jobs:

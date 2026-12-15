@@ -12,3 +12,5 @@ echo "[build-dashboard] Building dashboard in $DASHBOARD_DIR..."
 cd "$DASHBOARD_DIR"
 npm run build
 echo "[build-dashboard] Dashboard build succeeded."
+echo "[build-dashboard] Starting and opening dashboard at http://localhost:4173..."
+npm run preview -- --port 4173 --open
