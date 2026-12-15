@@ -1,0 +1,543 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{titlesec}
+\usepackage{parskip}
+
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, shapes.geometric}
+
+% --- Brand & UI Color Palette ---
+\definecolor{niraiDark}{HTML}{0F172A}
+\definecolor{niraiSlate}{HTML}{334155}
+\definecolor{niraiMuted}{HTML}{64748B}
+\definecolor{niraiBg}{HTML}{F8FAFC}
+\definecolor{niraiBorder}{HTML}{CBD5E1}
+
+\definecolor{warnBg}{HTML}{FFFBEB}
+\definecolor{warnBorder}{HTML}{F59E0B}
+\definecolor{warnText}{HTML}{92400E}
+
+\definecolor{statusGreen}{HTML}{16A34A}
+\definecolor{statusAmber}{HTML}{D97706}
+\definecolor{statusRed}{HTML}{DC2626}
+
+% --- Tech Stack Brand Colors ---
+\definecolor{tagNode}{HTML}{339933}
+\definecolor{tagTS}{HTML}{3178C6}
+\definecolor{tagJS}{HTML}{D97706}
+\definecolor{tagExpress}{HTML}{1E293B}
+\definecolor{tagZod}{HTML}{3068B7}
+\definecolor{tagPG}{HTML}{336791}
+\definecolor{tagMQTT}{HTML}{660066}
+\definecolor{tagWS}{HTML}{0F766E}
+\definecolor{tagSec}{HTML}{475569}
+\definecolor{tagReact}{HTML}{0284C7}
+\definecolor{tagVite}{HTML}{646CFF}
+\definecolor{tagTailwind}{HTML}{06B6D4}
+\definecolor{tagLeaflet}{HTML}{199900}
+\definecolor{tagFirebase}{HTML}{EA580C}
+\definecolor{tagKotlin}{HTML}{7F52FF}
+\definecolor{tagAndroid}{HTML}{3DDC84}
+\definecolor{tagPython}{HTML}{3776AB}
+\definecolor{tagDocker}{HTML}{2496ED}
+\definecolor{tagCaddy}{HTML}{1F88E5}
+\definecolor{tagMedia}{HTML}{7C3AED}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=tagTS,
+    urlcolor=tagTS,
+    pdftitle={NIRAI - Command \& Control System},
+    pdfauthor={Team NIRAI}
+}
+
+% --- Section Styling ---
+\titleformat{\section}
+  {\Large\bfseries\color{niraiDark}}
+  {\thesection.}{0.5em}{}[\vspace{2pt}\titlerule]
+\titleformat{\subsection}
+  {\large\bfseries\color{niraiSlate}}
+  {\thesubsection}{0.5em}{}
+
+% --- Pill Tag Macro (HTML Badge Equivalent) ---
+\newtcbox{\techtag}[1]{
+  on line,
+  arc=3pt,
+  colback=#1!12!white,
+  colframe=#1!70!black,
+  boxrule=0.6pt,
+  left=4pt, right=4pt, top=1.5pt, bottom=1.5pt,
+  boxsep=0pt,
+  fontupper=\footnotesize\bfseries\color{#1!85!black}
+}
+
+\newtcbox{\solidbadge}[1]{
+  on line,
+  arc=3pt,
+  colback=#1,
+  colframe=#1,
+  boxrule=0pt,
+  left=6pt, right=6pt, top=2.5pt, bottom=2.5pt,
+  boxsep=0pt,
+  fontupper=\footnotesize\bfseries\color{white}
+}
+
+% --- Card Macro ---
+\newtcolorbox{niraicard}[2][niraiSlate]{
+  enhanced,
+  breakable,
+  colback=white,
+  colframe=niraiBorder,
+  coltitle=white,
+  colbacktitle=#1,
+  fonttitle=\bfseries,
+  title={#2},
+  boxrule=0.7pt,
+  arc=4pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  toptitle=4pt, bottomtitle=4pt
+}
+
+% --- Code Listings ---
+\lstset{
+  basicstyle=\ttfamily\small\color{niraiDark},
+  backgroundcolor=\color{niraiBg},
+  frame=single,
+  rulecolor=\color{niraiBorder},
+  breaklines=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=6pt,
+  belowskip=6pt
+}
+
+\begin{document}
+
+% ==============================================================================
+% HERO HEADER
+% ==============================================================================
+\begin{tcolorbox}[
+  colback=niraiDark,
+  colframe=niraiDark,
+  arc=6pt,
+  left=14pt, right=14pt, top=14pt, bottom=14pt,
+  halign=center
+]
+  {\LARGE\bfseries\color{white} NIRAI --- Command \& Control System}\\[6pt]
+  {\large\bfseries\color{tagTailwind} Networked Intelligent Rapid-response \& AI-driven Infrastructure}\\[8pt]
+  {\small\color{white!85!niraiDark}
+    A public-safety response prototype unifying civilian \& police Android apps, a real-time Command \& Control dashboard,
+    a modular TypeScript/PostGIS Core API, Ed25519-signed drone dispatch approvals, and an MQTT-driven drone telemetry simulator.
+  }\\[10pt]
+  \solidbadge{statusGreen}{Release: v1.0 (14 Dec 2026)}\hspace{4pt}
+  \solidbadge{tagTS}{Core API: TypeScript | Express}\hspace{4pt}
+  \solidbadge{tagReact}{Dashboard: React 18 | Vite}\hspace{4pt}
+  \solidbadge{tagKotlin}{Android: Kotlin | Compose}\hspace{4pt}
+  \solidbadge{tagPG}{DB: PostgreSQL 16 + PostGIS}\hspace{4pt}
+  \solidbadge{tagMQTT}{Messaging: MQTT | WebSocket}
+\end{tcolorbox}
+
+% ==============================================================================
+% 1. ABOUT THE PROJECT
+% ==============================================================================
+\section{About the Project}
+
+\textbf{NIRAI} (\textit{Networked Intelligent Rapid-response \& AI-driven Infrastructure}) is designed to shrink the critical time gap between a citizen raising a distress alert and first responders (or aerial ``first-eyes'') reaching the scene.
+
+Traditional SOS applications route every alert through a centralized call center before dispatching patrol vehicles---creating delays in dense urban traffic or hard-to-reach areas. NIRAI augments existing Emergency Response Support Systems (such as Tamil Nadu's \textbf{Kavalan -- SOS} / \textbf{SPMCR}) with three coordinated layers:
+
+\begin{niraicard}[niraiDark]{1. Mobile Field Clients \hfill \texttt{android/app} \& \texttt{android/drone}}
+  Civilian \& Police Kotlin/Compose app for SOS alerts and unit tracking, plus a carried-mode drone telemetry node app.
+\end{niraicard}
+
+\begin{niraicard}[niraiDark]{2. Command \& Control UI \hfill \texttt{dashboard/}}
+  React + Leaflet operator console fusing live SOS alerts, nearby police units, drone telemetry, and human-in-the-loop dispatch controls.
+\end{niraicard}
+
+\begin{niraicard}[niraiDark]{3. Backend, Contracts \& Sim \hfill \texttt{services/core-api}, \texttt{backend/}, \texttt{packages/contract}, \texttt{adapters/sim-python}}
+  Typed Core API with PostGIS spatial queries, Ed25519 command signing, MQTT drone ingestion, AsyncAPI contracts, and a Python simulator.
+\end{niraicard}
+
+% ==============================================================================
+% 2. HOW IT WORKS
+% ==============================================================================
+\section{How It Works}
+
+NIRAI operates as an event-driven, \textbf{human-in-the-loop} dispatch pipeline. No drone launch is ever authorized autonomously; every aerial dispatch requires explicit operator confirmation and cryptographic verification.
+
+\subsection*{End-to-End Operational Flow}
+
+\begin{niraicard}[tagTS]{Step 1 --- SOS Trigger \& Geofenced Proximity}
+  A civilian triggers an SOS via \texttt{POST /v1/sos}. Instead of continuous background surveillance, the backend runs an event-triggered PostGIS radius query to identify opted-in nearby responders and on-duty police units.
+\end{niraicard}
+
+\begin{niraicard}[tagTS]{Step 2 --- Case State Machine}
+  The Core API creates a persistent case and tracks its lifecycle through strict state transitions:\\
+  \texttt{raised $\rightarrow$ verifying $\rightarrow$ unit\_assigned $\rightarrow$ drone\_requested $\rightarrow$ drone\_confirmed $\rightarrow$ airborne $\rightarrow$ on\_scene $\rightarrow$ resolved}
+\end{niraicard}
+
+\begin{niraicard}[tagTS]{Step 3 --- Police Unit Tracking \& Assignment}
+  On-duty officers stream periodic location heartbeats to \texttt{/v1/officers/*} and \texttt{/v1/geo/*}. The dashboard ranks nearby units so a control-room operator can assign a responder.
+\end{niraicard}
+
+\begin{niraicard}[tagTS]{Step 4 --- Preflight \& Ed25519 Approval Gate}
+  When a drone mission is requested (\texttt{/v1/missions}), the Core API runs preflight checks (geofence/airspace \& readiness) and requires a human operator to sign/confirm the dispatch using \textbf{Ed25519} approval keys (\texttt{approvalGate.ts}).
+\end{niraicard}
+
+\begin{niraicard}[tagTS]{Step 5 --- MQTT Telemetry \& Drone Sim}
+  Approved mission commands are published over \textbf{Eclipse Mosquitto MQTT}. In local/test environments, the Python reference adapter (\texttt{adapters/sim-python}) simulates flight telemetry and streams state updates back to \texttt{droneIngestor.ts}.
+\end{niraicard}
+
+\begin{niraicard}[tagTS]{Step 6 --- Audit \& ERSS Integration Outbox}
+  Every dispatch decision, role action, and state transition is recorded in \texttt{/v1/audit/*}, while external partner webhooks are queued and signed via \textbf{HMAC} (\texttt{outboxDispatcher.ts}).
+\end{niraicard}
+
+% ==============================================================================
+% 3. TECHNOLOGY STACK (TAG-BASED CARDS, NO TABLES)
+% ==============================================================================
+\section{Technology Stack}
+
+Each subsystem is built with dedicated tooling and presented below using technology tag pills rather than a table.
+
+\begin{niraicard}[tagTS]{Core API \hfill \texttt{services/core-api}}
+  \textbf{Responsibilities:} RBAC \& JWT auth, case state machine, spatial queries, Ed25519 approval gate, HMAC outbox, MQTT telemetry ingestion.\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagNode}{Node.js}
+  \techtag{tagTS}{TypeScript 5.6}
+  \techtag{tagExpress}{Express 4}
+  \techtag{tagZod}{Zod}
+  \techtag{tagPG}{PostgreSQL (pg) + PostGIS}
+  \techtag{tagSec}{jsonwebtoken}
+  \techtag{tagMQTT}{mqtt}
+  \techtag{tagWS}{ws (WebSocket)}
+  \techtag{tagSec}{helmet}
+  \techtag{tagZod}{ajv}
+  \techtag{tagVite}{Vitest}
+  \techtag{tagExpress}{Supertest}
+\end{niraicard}
+
+\begin{niraicard}[tagJS]{Legacy API \hfill \texttt{backend/}}
+  \textbf{Responsibilities:} Original C\&C backend \& simulation engine; hardened locally with Firebase ID token verification and gated WebSockets.\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagNode}{Node.js (>=20)}
+  \techtag{tagJS}{JavaScript (ESM)}
+  \techtag{tagExpress}{Express 4}
+  \techtag{tagWS}{ws (WebSocket)}
+  \techtag{tagFirebase}{firebase-admin}
+  \techtag{tagSec}{cors}
+\end{niraicard}
+
+\begin{niraicard}[tagReact]{C\&C Dashboard \hfill \texttt{dashboard/}}
+  \textbf{Responsibilities:} Live tactical map, case queue, officer/drone status panels, operator login \& dispatch controls.\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagReact}{React 18}
+  \techtag{tagTS}{TypeScript}
+  \techtag{tagVite}{Vite 5}
+  \techtag{tagTailwind}{Tailwind CSS 3.4}
+  \techtag{tagLeaflet}{Leaflet / React-Leaflet}
+  \techtag{tagSec}{Lucide Icons}
+  \techtag{tagFirebase}{Firebase SDK 12}
+\end{niraicard}
+
+\begin{niraicard}[tagKotlin]{Android Apps \hfill \texttt{android/app} \& \texttt{:drone}}
+  \textbf{Responsibilities:} Civilian SOS \& Police field app (\texttt{:app}) and carried-mode GPS telemetry node (\texttt{:drone}).\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagKotlin}{Kotlin 1.9}
+  \techtag{tagAndroid}{Jetpack Compose (BOM 2024.02)}
+  \techtag{tagAndroid}{Material 3}
+  \techtag{tagKotlin}{Coroutines}
+  \techtag{tagAndroid}{Android Location APIs}
+  \techtag{tagMQTT}{MQTT Client}
+  \techtag{tagSec}{BouncyCastle}
+  \techtag{tagExpress}{Gradle 8.2 (SDK 34 / Min 24)}
+\end{niraicard}
+
+\begin{niraicard}[tagPython]{Contracts \& Simulator \hfill \texttt{packages/contract} \& \texttt{adapters/sim-python}}
+  \textbf{Responsibilities:} Single source of truth for drone command/telemetry schemas, conformance tests, and Python flight simulator.\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagMQTT}{AsyncAPI}
+  \techtag{tagZod}{JSON Schema}
+  \techtag{tagTS}{Codegen (TS / Kotlin / Python)}
+  \techtag{tagPython}{Python 3.10+}
+  \techtag{tagPython}{pytest}
+  \techtag{tagZod}{Ajv}
+\end{niraicard}
+
+\begin{niraicard}[tagDocker]{Infrastructure \hfill \texttt{infra/}}
+  \textbf{Responsibilities:} Local reverse proxy, spatial persistence, MQTT broker, RTSP/WebRTC media server, and cloud staging targets.\\[6pt]
+  \textbf{Tech Tags:}\\[4pt]
+  \techtag{tagDocker}{Docker Compose}
+  \techtag{tagCaddy}{Caddy 2.8}
+  \techtag{tagPG}{PostgreSQL 16 + PostGIS 3.4 (Alpine)}
+  \techtag{tagMQTT}{Eclipse Mosquitto 2.0}
+  \techtag{tagMedia}{MediaMTX 1.9.3}
+  \techtag{tagExpress}{Render}
+  \techtag{tagFirebase}{Firebase Hosting}
+\end{niraicard}
+
+% ==============================================================================
+% 4. EXACT SYSTEM DESIGN
+% ==============================================================================
+\section{Exact System Design}
+
+\subsection{Current Local \& Migration Topology}
+All client traffic enters through the \textbf{Caddy Reverse Proxy (\texttt{:8080})}, which splits routes between the modular \textbf{Core API (\texttt{:4100})} and the \textbf{Legacy Backend (\texttt{:4000})} during the migration from the legacy prototype to the hardened Core API.
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=1.1cm and 1.2cm,
+  box/.style={draw=niraiBorder, rounded corners=4pt, fill=white, align=center, font=\footnotesize, inner sep=6pt, minimum width=3.1cm},
+  gw/.style={draw=tagCaddy, rounded corners=4pt, fill=tagCaddy!10, align=center, font=\footnotesize\bfseries, inner sep=7pt, minimum width=4.8cm},
+  db/.style={draw=tagPG, rounded corners=4pt, fill=tagPG!10, align=center, font=\footnotesize, inner sep=6pt, minimum width=3.3cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, color=niraiSlate},
+  darr/.style={-{Stealth[length=2.2mm]}, thick, dashed, color=niraiMuted}
+]
+  % Clients
+  \node[box] (app) {\textbf{Android :app}\\Civilian / Police\\Kotlin + Compose};
+  \node[box, right=0.5cm of app] (drone) {\textbf{Android :drone}\\Carried-Mode GPS\\Kotlin + MQTT/HTTP};
+  \node[box, right=0.5cm of drone] (dash) {\textbf{C\&C Dashboard}\\React 18 + Vite\\Leaflet Map};
+
+  % Gateway
+  \node[gw, below=1.0cm of drone] (caddy) {Caddy Gateway (:8080)\\\normalfont\scriptsize Path-Based Route Splitting};
+
+  % Compute
+  \node[box, draw=tagTS, fill=tagTS!8, below left=1.2cm and 0.4cm of caddy, minimum width=4.2cm] (core)
+    {\textbf{Core API (:4100)}\\TypeScript + Express + Zod\\Auth | Cases | Geo | Missions | Audit};
+  \node[box, draw=tagJS, fill=tagJS!8, below right=1.2cm and 0.4cm of caddy, minimum width=4.2cm] (legacy)
+    {\textbf{Legacy Backend (:4000)}\\Node.js + Express + Firebase Admin\\Media Frames \& Legacy WS Fallback};
+
+  % Data & Messaging
+  \node[db, below=1.3cm of core, xshift=-1.9cm] (pg) {\textbf{PostgreSQL 16 + PostGIS}\\(:5432)\\Cases, Officers, Drones, Audit};
+  \node[db, draw=tagMQTT, fill=tagMQTT!8, right=0.5cm of pg] (mqtt) {\textbf{Eclipse Mosquitto 2.0}\\(:1883 / :9001)\\Telemetry \& Commands};
+  \node[db, draw=tagMedia, fill=tagMedia!8, right=0.5cm of mqtt] (mtx) {\textbf{MediaMTX 1.9.3}\\(:8554 / :8888 / :8889)\\RTSP / HLS / WebRTC};
+
+  % Simulator
+  \node[box, draw=tagPython, fill=tagPython!8, below=0.9cm of mqtt] (sim)
+    {\textbf{Python Reference Adapter}\\\texttt{adapters/sim-python}};
+
+  % Edges
+  \draw[arr] (app) -- (caddy);
+  \draw[arr] (drone) -- (caddy);
+  \draw[arr] (dash) -- (caddy);
+
+  \draw[arr] (caddy) -- node[left, font=\scriptsize, align=right] {/v1/auth, /v1/sos,\\/v1/cases, /v1/missions} (core);
+  \draw[arr] (caddy) -- node[right, font=\scriptsize, align=left] {stream-frame,\\WS Fallback} (legacy);
+
+  \draw[arr] (core) -- (pg);
+  \draw[arr, <->] (core) -- (mqtt);
+  \draw[darr] (core) -- node[above, sloped, font=\scriptsize] {Target Media (M5)} (mtx);
+  \draw[arr, <->] (mqtt) -- (sim);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Repository Structure \& Key Entrypoints}
+\begin{lstlisting}
+nirai-c2-system/
+|-- android/
+|   |-- app/                  # Civilian & Police Kotlin/Compose application
+|   |-- drone/                # Carried-mode GPS drone telemetry application
+|   +-- common/               # Shared Android networking, crypto & contract models
+|-- backend/                  # Legacy Express + WebSocket + Firebase Admin API
+|-- dashboard/                # React + TypeScript + Vite + Leaflet C&C dashboard
+|-- services/core-api/        # Modular TypeScript Core API (Auth, Cases, Geo, Missions, Audit)
+|-- packages/contract/        # AsyncAPI & JSON Schemas + TS/Kotlin/Python codegen
+|-- adapters/sim-python/      # Python reference drone simulator
+|-- infra/
+|   |-- caddy/Caddyfile       # Reverse-proxy routing rules (:8080)
+|   |-- mosquitto/            # MQTT broker config (:1883, :9001)
+|   |-- mediamtx/             # MediaMTX RTSP/WebRTC config (:8554, :8888, :8889)
+|   |-- postgres/init.sql     # PostGIS & uuid-ossp initialization
+|   +-- docker-compose.yml    # Full local multi-container stack
+|-- docs/                     # Architecture, OpenAPI, security threat model & specs
++-- tests/conformance/        # Python pytest contract conformance suite
+\end{lstlisting}
+
+% ==============================================================================
+% 5. HORIZONTAL SCALING PLAN
+% ==============================================================================
+\section{Horizontal Scaling Plan}
+
+To scale NIRAI from a single-node Docker prototype to a \textbf{statewide, multi-district public-safety platform}, every stateful bottleneck (WebSockets, MQTT broker, PostGIS, and MediaMTX) is decoupled and partitioned by \texttt{JURISDICTION} (e.g., \texttt{tn-chennai}, \texttt{tn-madurai}, \texttt{tn-coimbatore}).
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=0.9cm and 0.8cm,
+  box/.style={draw=niraiBorder, rounded corners=4pt, fill=white, align=center, font=\footnotesize, inner sep=5pt},
+  arr/.style={-{Stealth[length=2mm]}, thick, color=niraiSlate},
+  darr/.style={-{Stealth[length=2mm]}, thick, dashed, color=niraiMuted}
+]
+  \node[box, draw=niraiDark, fill=niraiDark!8, minimum width=9.5cm] (glb)
+    {\textbf{Global / Regional L7 Load Balancer} (Anycast + TLS Termination)};
+
+  \node[box, draw=tagCaddy, fill=tagCaddy!10, below=0.7cm of glb, minimum width=9.5cm] (ing)
+    {\textbf{Ingress Gateway Fleet} (Caddy / Envoy) --- Rate Limiting \& JWT Edge Validation};
+
+  \node[box, draw=tagTS, fill=tagTS!10, below=0.7cm of ing, minimum width=5.6cm, xshift=-2.0cm] (api)
+    {\textbf{Stateless Core API \& WS Pods (HPA)}\\Pod 1 \hspace{6pt} Pod 2 \hspace{6pt} \dots \hspace{6pt} Pod N};
+
+  \node[box, draw=statusRed, fill=statusRed!8, right=0.5cm of api, minimum width=3.4cm] (redis)
+    {\textbf{Redis Cluster}\\WS Pub/Sub Fan-out\\Hot Geo-Sets (TTL)};
+
+  \node[box, draw=tagPG, fill=tagPG!10, below=0.8cm of api, xshift=-1.4cm, minimum width=3.2cm] (pgpri)
+    {\textbf{PostGIS Primary}\\Writes: Cases, Audit};
+
+  \node[box, draw=tagPG, fill=tagPG!6, right=0.4cm of pgpri, minimum width=3.2cm] (pgrep)
+    {\textbf{PostGIS Replicas}\\Spatial \& Analytics Reads};
+
+  \node[box, draw=tagMQTT, fill=tagMQTT!10, right=0.4cm of pgrep, minimum width=3.1cm] (mqttc)
+    {\textbf{EMQX / MQTT Cluster}\\\texttt{\$share/} Subscriptions};
+
+  \node[box, draw=tagMedia, fill=tagMedia!10, below=0.8cm of pgpri, xshift=1.8cm, minimum width=4.6cm] (mtxe)
+    {\textbf{MediaMTX Edge Cluster}\\RTSP Ingest $\rightarrow$ WebRTC/HLS};
+
+  \node[box, draw=niraiSlate, fill=niraiBg, right=0.5cm of mtxe, minimum width=4.4cm] (edge)
+    {\textbf{District Control Room Fallback}\\Local NUC: Offline SOS \& VLOS\\Async WAN Sync on Recovery};
+
+  \draw[arr] (glb) -- (ing);
+  \draw[arr] (ing) -- (api);
+  \draw[arr, <->] (api) -- (redis);
+  \draw[arr] (api) -- (pgpri);
+  \draw[arr] (api) -- (pgrep);
+  \draw[arr] (pgpri) -- node[above, font=\scriptsize] {Repl.} (pgrep);
+  \draw[arr, <->] (api) -- (mqttc);
+  \draw[darr] (mtxe) -- (ing);
+  \draw[darr, <->] (pgrep) -- (edge);
+\end{tikzpicture}
+\end{center}
+
+\subsection*{Scaling Strategy by Tier}
+
+\begin{niraicard}[niraiSlate]{Tier 1 --- Ingress \& Gateway}
+  \textbf{Bottleneck:} Single Caddy container on \texttt{:8080}.\\
+  \textbf{Scaling:} Run stateless Caddy/Envoy replicas behind a cloud L7 Load Balancer with TLS termination, per-IP rate limiting on \texttt{/v1/sos}, and sticky/upgrade-aware routing for WebSockets.
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 2 --- Core API \& WebSockets}
+  \textbf{Bottleneck:} Single \texttt{core-api} process; in-memory WebSocket broadcast.\\
+  \textbf{Scaling:} Deploy \texttt{core-api} as stateless containers with Horizontal Pod Autoscaling (CPU/RPS). Back WebSocket rooms with a \textbf{Redis Pub/Sub} adapter so any pod can push case/telemetry events to connected dashboards.
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 3 --- Spatial \& Officer Heartbeats}
+  \textbf{Bottleneck:} Every 10--15s officer GPS ping hits PostgreSQL directly.\\
+  \textbf{Scaling:} Write high-frequency officer heartbeats to \textbf{Redis Geo-Sets} (\texttt{GEOADD} / \texttt{GEORADIUS} with short TTL) for sub-millisecond proximity lookups; asynchronously batch-flush breadcrumbs to \textbf{PostgreSQL/PostGIS} read/write-split clusters.
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 4 --- MQTT Telemetry Plane}
+  \textbf{Bottleneck:} Single Mosquitto instance; single consumer in \texttt{core-api}.\\
+  \textbf{Scaling:} Migrate to a clustered MQTT broker (e.g., \textbf{EMQX}) or jurisdiction-bridged Mosquitto nodes. Use \textbf{MQTT v5 Shared Subscriptions} (\texttt{\$share/ingestors/nirai/v1/+/telemetry}) so multiple \texttt{core-api} pods load-balance telemetry ingestion without duplicate processing.
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 5 --- Database \& Sharding}
+  \textbf{Bottleneck:} Single Postgres/PostGIS container.\\
+  \textbf{Scaling:} Partition/shard tables by \texttt{jurisdiction} and time-range (cases \& audit logs). Route heavy spatial queries and dashboard reads to \textbf{PostGIS Read Replicas}; keep writes on the primary with connection pooling (PgBouncer).
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 6 --- Video / Media Plane}
+  \textbf{Bottleneck:} Legacy frame-polling over HTTP/WS.\\
+  \textbf{Scaling:} Offload live drone/mobile video to horizontally scaled \textbf{MediaMTX} edge nodes (RTSP ingest $\rightarrow$ WebRTC/HLS fan-out), keeping binary video traffic completely off the Core API event loop.
+\end{niraicard}
+
+\begin{niraicard}[niraiSlate]{Tier 7 --- District Edge Fallback}
+  \textbf{Bottleneck:} Cloud-only dependency.\\
+  \textbf{Scaling:} Deploy a lightweight local stack at district control rooms (NUC/on-prem server) capable of local SOS intake, officer dispatch, and VLOS drone control during WAN outages, syncing audit logs when connectivity returns.
+\end{niraicard}
+
+% ==============================================================================
+% 6. IMPLEMENTATION STATUS & ROADMAP
+% ==============================================================================
+\section{Implementation Status \& Roadmap}
+
+\textit{Checkpoint: 14 December 2026. ``Done'' indicates implemented and locally verified; it does \textbf{not} imply a live production deployment.}
+
+\begin{niraicard}[statusGreen]{Core API \hfill \solidbadge{statusGreen}{Implemented}}
+  TypeScript/Express modules for auth, roles, cases, officers, drones, missions, audit, and HMAC integrations; PostGIS migrations \& MQTT ingestor present. Typecheck + 17 tests pass locally.
+\end{niraicard}
+
+\begin{niraicard}[statusGreen]{Contracts \& Simulator \hfill \solidbadge{statusGreen}{Implemented}}
+  AsyncAPI / JSON Schemas with generated TS, Kotlin, and Python models; Ed25519 approval signing; Python simulator \& 5 conformance tests pass; 23 contract tests pass.
+\end{niraicard}
+
+\begin{niraicard}[statusAmber]{Dashboard \hfill \solidbadge{statusAmber}{Partial}}
+  React/TypeScript/Vite build passes. Expects Core API operator-login route, while live Render currently hosts the legacy backend.
+\end{niraicard}
+
+\begin{niraicard}[statusAmber]{Android Apps \hfill \solidbadge{statusAmber}{Prototype}}
+  Debug APKs compile for \texttt{:app} and \texttt{:drone}. Civilian camera panel is an explicit placeholder; \texttt{:drone} reports carried-mode GPS only; still uses legacy OTP flow.
+\end{niraicard}
+
+\begin{niraicard}[statusAmber]{Legacy Backend \hfill \solidbadge{statusAmber}{Hardened Locally}}
+  Mock OTP disabled, Firebase token + role checks enforced, WS gated, 5 security tests pass in workspace --- \textbf{not yet pushed/deployed} to Render's live \texttt{nirai-backend}.
+\end{niraicard}
+
+\begin{niraicard}[statusRed]{Auth \& Production \hfill \solidbadge{statusRed}{Pending}}
+  Unify identity authority (Core API JWT vs Firebase ID tokens), enforce \texttt{TOTP\_ENABLED=true} with enrolled secrets, verify Firebase project target, and add WS auth to Core API.
+\end{niraicard}
+
+\begin{niraicard}[statusRed]{Real Drone Ops \hfill \solidbadge{statusRed}{Not Implemented}}
+  Hardware flight control, DGCA regulatory approvals, pilot certification, real-person media retention/privacy review, and MediaMTX transport remain open.
+\end{niraicard}
+
+% ==============================================================================
+% 7. BUILD & LOCAL SETUP
+% ==============================================================================
+\section{Build \& Local Setup}
+
+\subsection{Prerequisites}
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt]
+  \item \textbf{Node.js} $\ge$ 20 \& npm
+  \item \textbf{Docker \& Docker Compose} (for Postgres/PostGIS, Mosquitto, MediaMTX, Caddy)
+  \item \textbf{Python 3.10+} \& \texttt{pytest} (for conformance tests \& simulator)
+  \item \textbf{Java 17 \& Android SDK 34} (for Android builds)
+\end{itemize}
+
+\subsection{Run Local Stack (Docker Compose)}
+\begin{lstlisting}[language=bash]
+cd infra
+copy .env.example .env
+docker compose up --build
+\end{lstlisting}
+Once running, Caddy exposes the unified gateway at \texttt{http://localhost:8080} (Core API at \texttt{:4100}, Legacy Backend at \texttt{:4000}, Mosquitto at \texttt{:1883}, MediaMTX at \texttt{:8554}).
+
+\subsection{Run Verification Suites}
+\begin{lstlisting}[language=bash]
+# 1. Core API (typecheck + unit/integration tests)
+cd services/core-api
+npm ci
+npm run typecheck
+npm test
+
+# 2. Shared Contracts (schema codegen check + tests)
+cd ../../packages/contract
+npm ci
+npm run generate:check
+npm test
+
+# 3. Dashboard (TypeScript + Vite production bundle)
+cd ../../dashboard
+npm ci
+npm run build
+
+# 4. Legacy Backend Security Tests
+cd ../backend
+npm ci
+npm test
+
+# 5. Android Debug APKs (:app and :drone)
+cd ../android
+.\gradlew.bat :app:assembleDebug :drone:assembleDebug
+
+# 6. Python Conformance Suite
+cd ..
+python -m pytest tests/conformance -q
+\end{lstlisting}
+
+\end{document}
