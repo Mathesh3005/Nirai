@@ -155,6 +155,12 @@ describe('M2 Identity, Roles, Case State Machine & Audit Chain', () => {
       .send({ idempotencyKey: idemKey, lat: 13.085, lng: 80.275, address: 'Anna Flyover' });
     expect(first.status).toBe(201);
     expect(first.body.idempotentReplay).toBe(false);
+    const createdEvent = broadcasts.find((event) => event.type === 'CASE_CREATED');
+    expect(createdEvent).toBeDefined();
+    expect(createdEvent?.payload).toMatchObject({
+      id: first.body.caseId,
+      location: { lat: 13.085, lng: 80.275 }
+    });
 
     const replay = await request(app)
       .post('/v1/sos')

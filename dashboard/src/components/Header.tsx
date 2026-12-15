@@ -36,7 +36,7 @@ interface HeaderProps {
   session?: UserSession | null;
   onLogout?: () => void;
   operatorLocation?: { lat: number; lng: number; accuracy?: number; timestamp?: number } | null;
-  gpsStatus?: 'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick';
+  gpsStatus?: 'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick' | 'out_of_jurisdiction';
   onForceRequestGps?: () => void;
 }
 
@@ -153,14 +153,14 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center space-x-1.5 hover:text-white transition-colors"
             title="HQ GPS fix — click to re-acquire"
           >
-            {gpsStatus === 'locked' ? (
+            {gpsStatus === 'locked' || gpsStatus === 'manual_pick' ? (
               <span className="w-2 h-2 rounded-full bg-[#30d158]" />
             ) : (
               <Navigation className="w-3 h-3 text-[#ff9f0a] animate-spin" />
             )}
             <span className="text-[11px] text-[#86868b]">HQ:</span>
             <span className="text-[11px] font-medium text-white/90 apple-tabular">
-              {operatorLocation ? `${operatorLocation.lat.toFixed(3)}°, ${operatorLocation.lng.toFixed(3)}°` : 'Acquiring...'}
+              {operatorLocation ? `${operatorLocation.lat.toFixed(3)} deg, ${operatorLocation.lng.toFixed(3)} deg` : gpsStatus === 'out_of_jurisdiction' ? 'Outside Tamil Nadu' : 'Acquiring...'}
             </span>
           </button>
 

@@ -1,5 +1,8 @@
 package org.nirai.app.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -9,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
@@ -16,9 +20,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import org.nirai.app.R
 import org.nirai.app.AppRole
 import org.nirai.app.network.NiraiApi
+import java.util.concurrent.TimeUnit
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @Composable
 fun AuthScreen(
@@ -28,10 +44,50 @@ fun AuthScreen(
     var displayName by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
     var otpRequested by remember { mutableStateOf(false) }
-    var devOtpHint by remember { mutableStateOf<String?>(null) }
+    var verificationId by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val firebaseAuth = remember { FirebaseAuth.getInstance() }
+
+    fun finishPhoneSignIn(credential: com.google.firebase.auth.PhoneAuthCredential) {
+        firebaseAuth.signInWithCredential(credential).addOnCompleteListener { signInTask ->
+            if (!signInTask.isSuccessful) {
+                isLoading = false
+                errorMsg = signInTask.exception?.localizedMessage ?: "Firebase phone verification failed."
+                return@addOnCompleteListener
+            }
+            val firebaseUser = signInTask.result?.user
+            if (firebaseUser == null) {
+                isLoading = false
+                errorMsg = "Firebase authenticated the phone but returned no user."
+                return@addOnCompleteListener
+            }
+            firebaseUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+                val firebaseToken = tokenResult.token
+                if (firebaseToken.isNullOrBlank()) {
+                    isLoading = false
+                    errorMsg = "Firebase did not return an ID token."
+                    return@addOnSuccessListener
+                }
+                coroutineScope.launch {
+                    val session = NiraiApi.createFirebaseSession(firebaseToken, displayName.trim())
+                    isLoading = false
+                    if (session != null) {
+                        val assignedRole = if (session.role == "police") AppRole.POLICE else AppRole.CIVILIAN
+                        onLoginSuccess(assignedRole, session.displayName)
+                    } else {
+                        errorMsg = NiraiApi.lastAuthError ?: "Core API could not create a session."
+                    }
+                }
+            }.addOnFailureListener { error ->
+                isLoading = false
+                errorMsg = error.localizedMessage ?: "Could not obtain the Firebase ID token."
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -55,9 +111,15 @@ fun AuthScreen(
         }
 
         Text(
-            text = "Phone OTP Authentication (Server-Assigned Role)",
+            text = "Firebase phone verification · roles assigned by Core API",
             fontSize = 13.sp,
             color = Color(0xFF94A3B8)
+        )
+        Text(
+            text = "SMS rates may apply. Your number is processed by Firebase for verification.",
+            fontSize = 10.sp,
+            color = Color(0xFF64748B),
+            modifier = Modifier.padding(top = 4.dp)
         )
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -133,14 +195,6 @@ fun AuthScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (devOtpHint != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Local dev OTP: $devOtpHint",
-                    fontSize = 11.sp,
-                    color = Color(0xFF38BDF8)
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -149,29 +203,52 @@ fun AuthScreen(
             onClick = {
                 errorMsg = null
                 isLoading = true
-                coroutineScope.launch {
-                    if (!otpRequested) {
-                        val res = NiraiApi.requestOtp(phone.trim(), displayName.trim().ifEmpty { null })
+                val currentActivity = activity
+                if (currentActivity == null) {
+                    isLoading = false
+                    errorMsg = "Cannot start Firebase verification from this screen."
+                } else if (!otpRequested) {
+                    if (!phone.trim().matches(Regex("^\\+[1-9]\\d{6,14}$"))) {
                         isLoading = false
-                        if (res != null) {
-                            otpRequested = true
-                            devOtpHint = res.devOtp
-                        } else {
-                            errorMsg = "Could not request OTP. Check core-api connectivity."
-                        }
+                        errorMsg = "Enter a valid phone number in international format, e.g. +919876543210."
                     } else {
-                        val auth = NiraiApi.verifyOtp(
-                            phone.trim(),
-                            otpCode.trim(),
-                            displayName.trim().ifEmpty { null }
-                        )
-                        isLoading = false
-                        if (auth != null) {
-                            val assignedRole = if (auth.role == "police") AppRole.POLICE else AppRole.CIVILIAN
-                            onLoginSuccess(assignedRole, auth.displayName)
-                        } else {
-                            errorMsg = "Invalid or expired OTP."
+                        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                            override fun onVerificationCompleted(credential: com.google.firebase.auth.PhoneAuthCredential) {
+                                finishPhoneSignIn(credential)
+                            }
+
+                            override fun onVerificationFailed(error: FirebaseException) {
+                                isLoading = false
+                                errorMsg = when (error) {
+                                    is FirebaseAuthInvalidCredentialsException -> "Invalid phone number or Firebase app configuration."
+                                    else -> error.localizedMessage ?: "Firebase could not send the verification SMS."
+                                }
+                            }
+
+                            override fun onCodeSent(
+                                id: String,
+                                token: PhoneAuthProvider.ForceResendingToken
+                            ) {
+                                verificationId = id
+                                otpRequested = true
+                                isLoading = false
+                            }
                         }
+                        val options = PhoneAuthOptions.newBuilder(firebaseAuth)
+                            .setPhoneNumber(phone.trim())
+                            .setTimeout(60L, TimeUnit.SECONDS)
+                            .setActivity(currentActivity)
+                            .setCallbacks(callbacks)
+                            .build()
+                        PhoneAuthProvider.verifyPhoneNumber(options)
+                    }
+                } else {
+                    val id = verificationId
+                    if (id.isNullOrBlank() || !otpCode.trim().matches(Regex("^\\d{6}$"))) {
+                        isLoading = false
+                        errorMsg = "Enter the 6-digit code sent by Firebase."
+                    } else {
+                        finishPhoneSignIn(PhoneAuthProvider.getCredential(id, otpCode.trim()))
                     }
                 }
             },
@@ -195,8 +272,8 @@ fun AuthScreen(
             TextButton(
                 onClick = {
                     otpRequested = false
+                    verificationId = null
                     otpCode = ""
-                    devOtpHint = null
                     errorMsg = null
                 }
             ) {

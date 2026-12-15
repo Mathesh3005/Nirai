@@ -7,11 +7,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-data class OtpRequestResult(
-    val reqId: String,
-    val devOtp: String?
-)
-
 data class AuthResult(
     val token: String,
     val userId: String,
@@ -24,7 +19,11 @@ data class AuthResult(
  */
 object NiraiApi {
 
-    var BASE_URL = "http://10.0.2.2:8080"
+    val BASE_URL = org.nirai.app.BuildConfig.NIRAI_API_BASE_URL
+
+    @Volatile
+    var lastAuthError: String? = null
+        private set
 
     @Volatile
     var authToken: String? = null
@@ -57,68 +56,48 @@ object NiraiApi {
         }
     }
 
-    suspend fun requestOtp(phone: String, displayName: String? = null): OtpRequestResult? =
+    suspend fun createFirebaseSession(firebaseIdToken: String, displayName: String? = null): AuthResult? =
         withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
             try {
-                val url = URL("$BASE_URL/v1/auth/otp/request")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                conn = (URL("$BASE_URL/v1/auth/firebase/session").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
+                    setRequestProperty("Authorization", "Bearer $firebaseIdToken")
+                    setRequestProperty("Accept", "application/json")
                     setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 10000
+                    readTimeout = 10000
                     doOutput = true
-                    connectTimeout = 5000
-                    readTimeout = 5000
                 }
-                val namePart = if (!displayName.isNullOrBlank()) """, "displayName": "${jsonEscape(displayName)}"""" else ""
-                val body = """{"phone": "${jsonEscape(phone)}"$namePart}"""
-                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-                val code = conn.responseCode
-                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                conn.disconnect()
-                if (code !in 200..299) return@withContext null
-
-                val reqId = Regex(""""reqId"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
-                val devOtp = Regex(""""devOtp"\s*:\s*"(\d{6})"""").find(response)?.groupValues?.get(1)
-                OtpRequestResult(reqId = reqId, devOtp = devOtp)
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
-            }
-        }
-
-    suspend fun verifyOtp(phone: String, code: String, name: String? = null): AuthResult? =
-        withContext(Dispatchers.IO) {
-            try {
-                val url = URL("$BASE_URL/v1/auth/otp/verify")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                }
-                val namePart = if (!name.isNullOrBlank()) """, "name": "${jsonEscape(name)}"""" else ""
-                val body = """{"phone": "${jsonEscape(phone)}", "code": "${jsonEscape(code)}"$namePart}"""
-                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
+                val safeName = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                val body = if (safeName == null) "{}" else "{\"displayName\":\"${jsonEscape(safeName)}\"}"
+                OutputStreamWriter(conn.outputStream).use { it.write(body) }
                 val status = conn.responseCode
                 val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                conn.disconnect()
-                if (status !in 200..299) return@withContext null
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""")
+                        .find(response)?.groupValues?.get(1)
+                        ?: "Core API rejected the Firebase session (HTTP $status)."
+                    return@withContext null
+                }
 
                 val token = Regex(""""token"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
-                    ?: return@withContext null
-                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
+                    ?: run { lastAuthError = "Core API returned an invalid session response."; return@withContext null }
+                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1).orEmpty()
                 val displayName = Regex(""""name"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "Citizen"
                 val role = Regex(""""role"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "civilian"
 
                 authToken = token
                 currentUserId = userId
                 currentUserRole = role
-                AuthResult(token = token, userId = userId, displayName = displayName, role = role)
+                lastAuthError = null
+                AuthResult(token, userId, displayName, role)
             } catch (e: Exception) {
-                e.printStackTrace()
+                lastAuthError = "Cannot reach Core API at $BASE_URL. ${e.localizedMessage ?: "Check network access."}"
                 null
+            } finally {
+                conn?.disconnect()
             }
         }
 

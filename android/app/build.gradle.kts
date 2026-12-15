@@ -1,7 +1,11 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
+
+val niraiApiBaseUrl = (System.getenv("NIRAI_API_BASE_URL") ?: "https://nirai-core-api.onrender.com")
+    .trimEnd('/')
 
 val releaseKeystore = rootProject.file("nirai-release.keystore")
 val releaseStorePassword = System.getenv("NIRAI_KEYSTORE_PASS")
@@ -22,6 +26,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "NIRAI_API_BASE_URL", "\"${niraiApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
 
         vectorDrawables {
             useSupportLibrary = true
@@ -55,6 +60,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.8"
@@ -67,6 +73,9 @@ android {
 }
 
 dependencies {
+    // Keep Firebase Auth compatible with this project's Kotlin 1.9 / Compose compiler 1.5 toolchain.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")

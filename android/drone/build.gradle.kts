@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val niraiApiBaseUrl = (System.getenv("NIRAI_API_BASE_URL") ?: "https://nirai-core-api.onrender.com")
+    .trimEnd('/')
+
 val releaseKeystore = rootProject.file("nirai-release.keystore")
 val releaseStorePassword = System.getenv("NIRAI_KEYSTORE_PASS")
 val releaseKeyAlias = System.getenv("NIRAI_KEY_ALIAS")
@@ -22,6 +25,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "NIRAI_API_BASE_URL", "\"${niraiApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
 
     signingConfigs {
@@ -53,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

@@ -6,6 +6,7 @@ import type { AppConfig } from '../config.js';
 import type { UserRole } from '../middleware/auth.js';
 import type { CoreRepository } from '../repos/types.js';
 import { sha256Hex, verifyPassword, verifyTotpCode } from '../security/crypto.js';
+import { verifyFirebasePhoneIdToken, type FirebasePhoneIdentity } from '../security/firebaseIdToken.js';
 
 const otpRequestSchema = z.object({
   phone: z.string().trim().min(7).max(20),
@@ -33,7 +34,8 @@ const grantRoleSchema = z.object({
 export function createAuthRouter(
   config: AppConfig,
   repo: CoreRepository,
-  requireRole: (...roles: UserRole[]) => any
+  requireRole: (...roles: UserRole[]) => any,
+  verifyFirebasePhone: (idToken: string, projectId: string) => Promise<FirebasePhoneIdentity> = verifyFirebasePhoneIdToken
 ) {
   const router = Router();
 
@@ -44,6 +46,51 @@ export function createAuthRouter(
       { expiresIn: '1h' }
     );
   }
+
+  router.post('/v1/auth/firebase/session', async (req, res) => {
+    const authorization = req.header('authorization');
+    const idToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    if (!idToken) {
+      res.status(401).json({ error: 'Firebase ID token is required' });
+      return;
+    }
+
+    let identity: FirebasePhoneIdentity;
+    try {
+      identity = await verifyFirebasePhone(idToken, config.FIREBASE_PROJECT_ID);
+    } catch {
+      res.status(401).json({ error: 'Firebase phone verification failed or expired' });
+      return;
+    }
+
+    const parsed = z.object({ displayName: z.string().trim().min(1).max(120).optional() }).safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid profile information' });
+      return;
+    }
+
+    // The Firebase ID token proves only the verified phone number. Roles are loaded from
+    // the Core API database; a new phone identity receives the least-privileged role.
+    const user = (await repo.findUserByPhone(identity.phoneNumber)) ?? await repo.createCivilianUser({
+      phone: identity.phoneNumber,
+      displayName: parsed.data.displayName || 'Civilian User',
+      jurisdiction: config.JURISDICTION
+    });
+
+    res.json({
+      success: true,
+      token: signUserToken(user),
+      user: {
+        id: user.id,
+        phone: user.phone,
+        name: user.displayName,
+        role: user.role,
+        badgeId: user.badgeId,
+        policeIdVerified: user.policeIdVerified,
+        jurisdiction: user.jurisdiction
+      }
+    });
+  });
 
   router.post('/v1/auth/otp/request', async (req, res) => {
     const parsed = otpRequestSchema.safeParse(req.body);

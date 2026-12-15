@@ -1,18 +1,53 @@
 services:
+  # Stateless API service; DATABASE_URL must be a persistent PostgreSQL + PostGIS database.
   - type: web
-    name: nirai-backend
-    env: node
-    branch: U1
-    rootDir: backend
+    name: nirai-core-api
+    runtime: node
+    branch: v2
     region: singapore
-    plan: free
-    buildCommand: npm ci
-    startCommand: npm start
+    plan: starter
+    buildCommand: npm --prefix services/core-api ci && npm --prefix services/core-api run build
+    startCommand: npm --prefix services/core-api start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: JURISDICTION
+        value: tn
+      - key: FIREBASE_PROJECT_ID
+        value: siteon-47a8f
+      - key: DATABASE_URL
         sync: false
-      - key: CORS_ORIGIN
+      - key: MQTT_URL
+        value: ""
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INTEGRATION_HMAC_SECRET
+        generateValue: true
+      - key: APPROVAL_PUBLIC_KEY_PEM
         sync: false
+      - key: APPROVAL_PRIVATE_KEY_PEM
+        sync: false
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://nirai-dashboard.onrender.com
+      - key: TOTP_ENABLED
+        value: "false"
+
+  # Dashboard is a static SPA and can stay free without an always-on process.
+  - type: web
+    name: nirai-dashboard
+    runtime: static
+    branch: v2
+    buildCommand: npm --prefix dashboard ci && npm --prefix dashboard run build
+    staticPublishPath: dashboard/dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://nirai-core-api.onrender.com
+      - key: VITE_WS_URL
+        value: wss://nirai-core-api.onrender.com/v1/core/ws

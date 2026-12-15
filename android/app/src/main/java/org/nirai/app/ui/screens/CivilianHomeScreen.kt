@@ -76,9 +76,11 @@ fun CivilianHomeScreen() {
     val coroutineScope = rememberCoroutineScope()
 
     // Real GPS
-    var currentLat by remember { mutableStateOf(13.0827) }
-    var currentLng by remember { mutableStateOf(80.2707) }
-    var currentAddress by remember { mutableStateOf("Chennai, Tamil Nadu") }
+    var currentLat by remember { mutableStateOf<Double?>(null) }
+    var currentLng by remember { mutableStateOf<Double?>(null) }
+    var currentAddress by remember { mutableStateOf<String?>(null) }
+    var gpsFixTimeMs by remember { mutableStateOf<Long?>(null) }
+    var gpsAccuracyMeters by remember { mutableStateOf<Float?>(null) }
     var hasGpsFix by remember { mutableStateOf(false) }
     var gpsPermissionGranted by remember { mutableStateOf(false) }
 
@@ -154,6 +156,9 @@ fun CivilianHomeScreen() {
             override fun onLocationChanged(location: Location) {
                 currentLat = location.latitude
                 currentLng = location.longitude
+                currentAddress = "${String.format("%.5f", location.latitude)}, ${String.format("%.5f", location.longitude)}"
+                gpsFixTimeMs = location.time
+                gpsAccuracyMeters = if (location.hasAccuracy()) location.accuracy else null
                 hasGpsFix = true
                 coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     try {
@@ -180,22 +185,10 @@ fun CivilianHomeScreen() {
             if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                 
-                if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
-                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000, 5f, locationListener)
-                }
-                if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) {
-                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000, 5f, locationListener)
-                }
-                val lastKnown = try {
-                    locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                        ?: locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                } catch (_: Exception) { null }
-
-                lastKnown?.let {
-                    currentLat = it.latitude
-                    currentLng = it.longitude
-                    hasGpsFix = true
-                    currentAddress = "${String.format("%.4f", it.latitude)}, ${String.format("%.4f", it.longitude)}"
+                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+                    locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+                    // Do not fall back to emulator defaults, network positioning, or cached last-known coordinates.
+                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, locationListener)
                 }
             }
         } catch (e: Exception) {
@@ -247,32 +240,37 @@ fun CivilianHomeScreen() {
             if (gestureProgress >= 1f) {
                 isSosTriggered = true
                 sosStatus = "Transmitting SOS to NIRAI C2..."
-                val lat = if (hasGpsFix) currentLat else 13.0827
-                val lng = if (hasGpsFix) currentLng else 80.2707
-
                 coroutineScope.launch {
                     try {
+                        val fixAge = gpsFixTimeMs?.let { System.currentTimeMillis() - it }
+                        val lat = currentLat
+                        val lng = currentLng
+                        if (!hasGpsFix || lat == null || lng == null || fixAge == null || fixAge !in 0..10_000 ||
+                            gpsAccuracyMeters == null || gpsAccuracyMeters!! > 50f) {
+                            isSosTriggered = false
+                            sosStatus = "SOS NOT SENT — waiting for fresh GPS (≤10s old, ≤50m accuracy)"
+                            Toast.makeText(context, "Turn on precise location and wait for a fresh GPS fix. SOS was not sent.", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
                         val caseId = NiraiApi.postSos(
                             lat = lat, lng = lng,
                             reporterName = "Civilian User",
-                            reporterPhone = "+919876543210",
-                            address = currentAddress
+                            reporterPhone = "",
+                            address = currentAddress ?: "GPS location"
                         )
-                        activeCaseId = caseId
-                        sosStatus = "SOS ACTIVE — Case: ${caseId ?: "Unknown"}"
-                        Toast.makeText(context, "Emergency SOS Transmitted!", Toast.LENGTH_LONG).show()
+                        if (caseId != null) {
+                            activeCaseId = caseId
+                            sosStatus = "SOS ACTIVE — Case: $caseId"
+                            Toast.makeText(context, "Emergency SOS Transmitted!", Toast.LENGTH_LONG).show()
+                        } else {
+                            isSosTriggered = false
+                            sosStatus = "SOS FAILED — Core API did not confirm receipt. Retry when connected."
+                            Toast.makeText(context, "SOS not confirmed by the server. Retry when connected.", Toast.LENGTH_LONG).show()
+                        }
                     } catch (e: Exception) {
-                        val smsSent = SmsFallbackManager.sendOfflineSosPayload(
-                            userId = "usr-mobile",
-                            lat = lat,
-                            lng = lng
-                        )
-                        sosStatus = if (smsSent) "SOS via SMS (Offline Mode)" else "SOS FAILED — Retry"
-                        Toast.makeText(
-                            context,
-                            if (smsSent) "Network unavailable — SOS sent via SMS" else "SOS failed — check connectivity",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        isSosTriggered = false
+                        sosStatus = "SOS FAILED — server receipt unavailable. Retry when connected."
+                        Toast.makeText(context, "SOS not confirmed. Check network and retry.", Toast.LENGTH_LONG).show()
                     }
                 }
             } else {
@@ -405,7 +403,7 @@ fun CivilianHomeScreen() {
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = currentAddress,
+                        text = currentAddress ?: "Waiting for a fresh GPS fix...",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
@@ -413,7 +411,7 @@ fun CivilianHomeScreen() {
                     )
                     if (hasGpsFix) {
                         Text(
-                            text = "Lat: ${String.format("%.4f", currentLat)}° • Lng: ${String.format("%.4f", currentLng)}°",
+                            text = "Lat: ${String.format("%.4f", currentLat ?: 0.0)}° • Lng: ${String.format("%.4f", currentLng ?: 0.0)}°",
                             style = TabularTypography.telemetrySmall,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
                             modifier = Modifier.padding(top = 2.dp)

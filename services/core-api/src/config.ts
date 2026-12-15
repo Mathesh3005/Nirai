@@ -5,7 +5,11 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4100),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-    MQTT_URL: z.string().default('mqtt://localhost:1883'),
+    FIREBASE_PROJECT_ID: z.string().min(1).default('siteon-47a8f'),
+    BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
+    BOOTSTRAP_ADMIN_NAME: z.string().min(1).max(120).default('NIRAI Initial Administrator'),
+    BOOTSTRAP_ADMIN_PASSWORD: z.string().min(16).optional(),
+    MQTT_URL: z.string().default(''),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     INTEGRATION_HMAC_SECRET: z
       .string()
@@ -31,6 +35,13 @@ const envSchema = z
       .transform((v) => (v === undefined ? undefined : v === 'true'))
   })
   .superRefine((data, ctx) => {
+    if (Boolean(data.BOOTSTRAP_ADMIN_EMAIL) !== Boolean(data.BOOTSTRAP_ADMIN_PASSWORD)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BOOTSTRAP_ADMIN_PASSWORD'],
+        message: 'BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be configured together'
+      });
+    }
     if (data.NODE_ENV === 'production' && data.JWT_SECRET.includes('dev-only')) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

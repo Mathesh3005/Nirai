@@ -31,6 +31,29 @@ const API_BASE = import.meta.env.VITE_API_URL || `${window.location.protocol}//$
 const WS_URL = import.meta.env.VITE_WS_URL || `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:8080/v1/core/ws`;
 const MEDIAMTX_WEBRTC_BASE = import.meta.env.VITE_MEDIAMTX_WEBRTC_URL || `${window.location.protocol}//${window.location.hostname}:8889`;
 const IS_DEMO = import.meta.env.VITE_DEMO === '1';
+// Approximate Tamil Nadu perimeter used as an operational filter, not a legal boundary.
+// Coordinates are [longitude, latitude]; replace with the approved jurisdiction GIS
+// polygon before treating this as an authoritative geofence.
+const TAMIL_NADU_SERVICE_AREA: [number, number][] = [
+  [76.25, 11.75], [76.55, 12.15], [76.95, 12.45], [77.25, 12.8], [77.65, 13.25],
+  [78.15, 13.58], [79.0, 13.48], [79.65, 13.27], [80.25, 13.18], [80.35, 12.3],
+  [80.15, 11.3], [79.85, 10.2], [79.55, 9.25], [79.1, 8.55], [78.45, 8.12],
+  [77.95, 8.1], [77.55, 8.35], [77.15, 8.45], [76.78, 8.75], [76.55, 9.35],
+  [76.38, 10.0], [76.28, 10.75], [76.25, 11.75]
+];
+
+const isInTamilNaduServiceArea = (location: { lat: number; lng: number } | null | undefined) => {
+  if (!location || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return false;
+  const { lat, lng } = location;
+  let inside = false;
+  for (let i = 0, j = TAMIL_NADU_SERVICE_AREA.length - 1; i < TAMIL_NADU_SERVICE_AREA.length; j = i++) {
+    const [xi, yi] = TAMIL_NADU_SERVICE_AREA[i];
+    const [xj, yj] = TAMIL_NADU_SERVICE_AREA[j];
+    const intersects = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+};
 
 function mapCoreDrone(d: any): Drone {
   const relayPath = d.videoStream?.relay_path;
@@ -222,15 +245,16 @@ export function App() {
 
   // Real-time GPS state
   const [operatorLocation, setOperatorLocation] = useState<{ lat: number; lng: number; accuracy?: number; timestamp?: number } | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick'>('acquiring');
+  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick' | 'out_of_jurisdiction'>('acquiring');
+  const operationalOperatorLocation = isInTamilNaduServiceArea(operatorLocation) ? operatorLocation : null;
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   // Core Data States (Initialized with rich situational baselines)
-  const [cases, setCases] = useState<Case[]>(DEFAULT_CASES);
-  const [officers, setOfficers] = useState<Officer[]>(DEFAULT_OFFICERS);
-  const [drones, setDrones] = useState<Drone[]>(DEFAULT_DRONES);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEFAULT_AUDIT_LOGS);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>('case-101');
+  const [cases, setCases] = useState<Case[]>(IS_DEMO ? DEFAULT_CASES : []);
+  const [officers, setOfficers] = useState<Officer[]>(IS_DEMO ? DEFAULT_OFFICERS : []);
+  const [drones, setDrones] = useState<Drone[]>(IS_DEMO ? DEFAULT_DRONES : []);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(IS_DEMO ? DEFAULT_AUDIT_LOGS : []);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(IS_DEMO ? 'case-101' : null);
   const [isConnected, setIsConnected] = useState(false);
 
   // Spatial Dashboard Controls
@@ -273,7 +297,7 @@ export function App() {
           timestamp: pos.timestamp
         };
         setOperatorLocation(loc);
-        setGpsStatus('locked');
+        setGpsStatus(isInTamilNaduServiceArea(loc) ? 'locked' : 'out_of_jurisdiction');
         setShowLocationPicker(false);
 
         const sess = sessionRef.current;
@@ -321,7 +345,7 @@ export function App() {
             timestamp: pos.timestamp
           };
           setOperatorLocation(loc);
-          setGpsStatus('locked');
+          setGpsStatus(isInTamilNaduServiceArea(loc) ? 'locked' : 'out_of_jurisdiction');
           setShowLocationPicker(false);
         },
         (err) => {
@@ -346,7 +370,7 @@ export function App() {
   const handleManualLocationPick = (lat: number, lng: number) => {
     const loc = { lat, lng, accuracy: 0, timestamp: Date.now() };
     setOperatorLocation(loc);
-    setGpsStatus('manual_pick');
+    setGpsStatus(isInTamilNaduServiceArea(loc) ? 'manual_pick' : 'out_of_jurisdiction');
     setShowLocationPicker(false);
 
     const sess = sessionRef.current;
@@ -395,13 +419,22 @@ export function App() {
     function connectWs() {
       ws = new WebSocket(WS_URL);
       ws.onopen = () => {
-        setIsConnected(true);
-        reconnectDelay = 1000;
+        ws?.send(JSON.stringify({ type: 'AUTHENTICATE', token }));
       };
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data as string);
-          if (msg.type === 'CASE_CREATED') {
+          if (msg.type === 'CORE_CONNECTED') {
+            setIsConnected(true);
+            reconnectDelay = 1000;
+            // Reconcile on every authenticated connection/reconnection so no SOS is missed.
+            fetch(`${API_BASE}/v1/cases`, { headers: authHeader })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (d?.success && Array.isArray(d.cases)) setCases(d.cases);
+              })
+              .catch(console.error);
+          } else if (msg.type === 'CASE_CREATED') {
             soundFX.playSosChime();
             setCases((prev) =>
               prev.some((c) => c.id === msg.payload.id)
@@ -584,9 +617,9 @@ export function App() {
   };
 
   const handleSimulateOfficerMove = () => {
-    if (!IS_DEMO || !operatorLocation) return;
-    const lat = operatorLocation.lat + (Math.random() - 0.5) * 0.01;
-    const lng = operatorLocation.lng + (Math.random() - 0.5) * 0.01;
+    if (!IS_DEMO || !operationalOperatorLocation) return;
+    const lat = operationalOperatorLocation.lat + (Math.random() - 0.5) * 0.01;
+    const lng = operationalOperatorLocation.lng + (Math.random() - 0.5) * 0.01;
     setOfficers(prev => prev.map(o => o.userId === 'usr-p1' ? { ...o, location: { lat, lng }, lastHeartbeat: new Date().toISOString() } : o));
     fetch(`${API_BASE}/v1/officers/location`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ lat, lng, onDuty: true }) }).catch(() => {});
   };
@@ -671,7 +704,7 @@ export function App() {
           setUserSession(session);
           if (session.location) {
             setOperatorLocation(session.location);
-            setGpsStatus('locked');
+            setGpsStatus(isInTamilNaduServiceArea(session.location) ? 'locked' : 'out_of_jurisdiction');
           }
           try { localStorage.setItem('nirai_c2_session', JSON.stringify(session)); } catch (e) {}
         }}
@@ -695,7 +728,7 @@ export function App() {
         isAudioMuted={isAudioMuted}
         onToggleAudio={handleToggleAudio}
         session={userSession}
-        operatorLocation={operatorLocation}
+        operatorLocation={operationalOperatorLocation}
         gpsStatus={gpsStatus}
         onForceRequestGps={acquireLiveGps}
         onLogout={() => {
@@ -706,7 +739,13 @@ export function App() {
       />
 
       {/* GPS denied alert banner */}
-      {(gpsStatus === 'denied' || gpsStatus === 'unsupported') && !operatorLocation && (
+      {gpsStatus === 'out_of_jurisdiction' && (
+        <div className="bg-amber-500/15 border-b border-amber-400/25 px-6 py-2 flex items-center space-x-2 text-xs text-slate-100 z-30">
+          <AlertCircle className="w-4 h-4 text-amber-400" />
+          <span>Browser GPS is outside the Tamil Nadu service area. Remote device location is ignored; the map stays focused on Tamil Nadu operations.</span>
+        </div>
+      )}
+      {(gpsStatus === 'denied' || gpsStatus === 'unsupported') && !operationalOperatorLocation && (
         <div className="bg-[#ff453a]/15 border-b border-[#ff453a]/25 px-6 py-2 flex items-center justify-between text-xs text-[#f5f5f7] z-30">
           <div className="flex items-center space-x-2">
             <AlertCircle className="w-4 h-4 text-[#ff453a]" />
@@ -732,7 +771,7 @@ export function App() {
               setSelectedCaseId(id);
               setShowPoliceUnitsDrawer(false);
             }}
-            operatorLocation={operatorLocation}
+            operatorLocation={operationalOperatorLocation}
             gpsStatus={gpsStatus}
             onForceRequestGps={acquireLiveGps}
           />
@@ -814,7 +853,7 @@ export function App() {
               drones={drones}
               isConnected={isConnected}
               onClearAll={handleClearAllRecords}
-              operatorLocation={operatorLocation}
+              operatorLocation={operationalOperatorLocation}
               gpsStatus={gpsStatus}
             />
           </div>
