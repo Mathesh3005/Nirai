@@ -19,7 +19,9 @@ services:
       - key: FIREBASE_PROJECT_ID
         value: siteon-47a8f
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: nirai-core-db
+          property: connectionString
       - key: MQTT_URL
         value: ""
       - key: JWT_SECRET
@@ -51,3 +53,12 @@ services:
         value: https://nirai-core-api.onrender.com
       - key: VITE_WS_URL
         value: wss://nirai-core-api.onrender.com/v1/core/ws
+
+databases:
+  - name: nirai-core-db
+    databaseName: nirai_core_db
+    user: nirai_core_db_user
+    plan: basic_256mb
+    diskSizeGB: 1
+    region: singapore
+    postgresMajorVersion: 16
