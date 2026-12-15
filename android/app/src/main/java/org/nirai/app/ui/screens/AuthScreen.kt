@@ -1,5 +1,6 @@
 package org.nirai.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,11 +10,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.nirai.app.R
 import org.nirai.app.AppRole
 import org.nirai.app.network.NiraiApi
 
@@ -44,12 +47,10 @@ fun AuthScreen(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.padding(bottom = 16.dp)
         ) {
-            Text(
-                text = "NIRAI",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF06B6D4),
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            Image(
+                painter = painterResource(id = R.drawable.nirai_logo_lockup),
+                contentDescription = "NIRAI",
+                modifier = Modifier.width(180.dp).height(180.dp).padding(8.dp)
             )
         }
 

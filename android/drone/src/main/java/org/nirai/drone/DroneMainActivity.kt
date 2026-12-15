@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,12 +59,10 @@ class DroneMainActivity : ComponentActivity() {
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = "NIRAI Drone (Carried Mode)",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Image(painter = painterResource(id = R.drawable.nirai_logo_lockup), contentDescription = "NIRAI", modifier = Modifier.size(92.dp))
+                        Text(text = "Drone - Carried Mode", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                     Text(
                         text = "Position source: Real GPS • Video: H.264 RTSP -> MediaMTX",
                         fontSize = 12.sp,
