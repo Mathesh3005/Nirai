@@ -6,7 +6,7 @@ services:
     branch: v2
     region: singapore
     plan: free
-    buildCommand: npm --prefix services/core-api ci && npm --prefix services/core-api run build
+    buildCommand: npm --prefix services/core-api ci --include=dev && npm --prefix services/core-api run build
     startCommand: npm --prefix services/core-api start
     healthCheckPath: /health
     envVars:
@@ -44,7 +44,7 @@ services:
     name: nirai-dashboard
     runtime: static
     branch: v2
-    buildCommand: npm --prefix dashboard ci && npm --prefix dashboard run build
+    buildCommand: npm --prefix dashboard ci --include=dev && npm --prefix dashboard run build
     staticPublishPath: dashboard/dist
     envVars:
       - key: VITE_API_URL

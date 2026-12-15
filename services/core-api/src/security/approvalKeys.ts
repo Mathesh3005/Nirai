@@ -13,7 +13,7 @@ export function loadOrGenerateApprovalKeyPair(env: NodeJS.ProcessEnv = process.e
 
   if (pub && priv) {
     return {
-      publicKeyId: keyId,
+      publicKeyId: configuredKeyId || 'nirai-gate-ed25519-v1',
       publicKeyPem: pub.replace(/\\n/g, '\n'),
       privateKeyPem: priv.replace(/\\n/g, '\n')
     };
