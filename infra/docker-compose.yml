@@ -7,7 +7,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nirai_local_dev}
       POSTGRES_DB: ${POSTGRES_DB:-nirai}
     ports:
-      - "5432:5432"
+      # Keep the database on the local machine only; other Compose services use postgres:5432.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
@@ -49,7 +50,10 @@ services:
     restart: unless-stopped
     environment:
       PORT: 4000
-      NODE_ENV: development
+      NODE_ENV: ${NODE_ENV:-development}
+      # Legacy API still verifies Firebase tokens. Set this to the local emulator
+      # only when one is running; this does not migrate Firestore data.
+      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
     ports:
       - "4000:4000"
 

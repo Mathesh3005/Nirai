@@ -102,6 +102,77 @@ object NiraiApi {
             }
         }
 
+    /** Local-only OTP entry points used by debug builds when Firebase SMS is unavailable. */
+    suspend fun requestLocalDevOtp(phone: String): String? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$BASE_URL/v1/auth/otp/request").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                connectTimeout = 5000
+                readTimeout = 5000
+                doOutput = true
+            }
+            val body = """{"phone":"${jsonEscape(phone)}"}"""
+            OutputStreamWriter(conn.outputStream).use { it.write(body) }
+            val status = conn.responseCode
+            val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                    ?: "Local Core API rejected the OTP request (HTTP $status)."
+                return@withContext null
+            }
+            lastAuthError = null
+            Regex(""""devOtp"\s*:\s*"(\d{6})"""").find(response)?.groupValues?.get(1)
+                ?: run { lastAuthError = "Local API did not return a development OTP. Check NODE_ENV is not production."; null }
+        } catch (e: Exception) {
+            lastAuthError = "Cannot reach local Core API at $BASE_URL. ${e.localizedMessage ?: "Check Docker."}"
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun verifyLocalDevOtp(phone: String, code: String, displayName: String): AuthResult? =
+        withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$BASE_URL/v1/auth/otp/verify").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                }
+                val body = """{"phone":"${jsonEscape(phone)}","code":"${jsonEscape(code)}","name":"${jsonEscape(displayName)}"}"""
+                OutputStreamWriter(conn.outputStream).use { it.write(body) }
+                val status = conn.responseCode
+                val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                        ?: "Local Core API rejected OTP verification (HTTP $status)."
+                    return@withContext null
+                }
+                val token = Regex(""""token"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                    ?: run { lastAuthError = "Local API returned an invalid session."; return@withContext null }
+                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1).orEmpty()
+                val name = Regex(""""name"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: displayName
+                val role = Regex(""""role"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "civilian"
+                authToken = token
+                currentUserId = userId
+                currentUserRole = role
+                lastAuthError = null
+                AuthResult(token, userId, name, role)
+            } catch (e: Exception) {
+                lastAuthError = "Cannot reach local Core API at $BASE_URL. ${e.localizedMessage ?: "Check Docker."}"
+                null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     /**
      * Returns the caseId on success, null on failure.
      */

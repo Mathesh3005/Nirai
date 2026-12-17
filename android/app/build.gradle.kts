@@ -4,8 +4,16 @@ plugins {
     id("com.google.gms.google-services")
 }
 
-val niraiApiBaseUrl = (System.getenv("NIRAI_API_BASE_URL") ?: "https://nirai-core-api.onrender.com")
-    .trimEnd('/')
+// Android Studio's emulator reaches the host machine through 10.0.2.2. Keep
+// debug builds on the local Docker API by default; release builds remain cloud
+// configured. A physical phone can override this with NIRAI_API_BASE_URL or
+// -PniraiApiBaseUrl=http://<computer-LAN-IP>:4100.
+val niraiApiBaseUrlOverride = System.getenv("NIRAI_API_BASE_URL")
+    ?: (project.findProperty("niraiApiBaseUrl") as String?)
+val localEmulatorApiUrl = "http://10.0.2.2:4100"
+val productionApiUrl = "https://nirai-core-api.onrender.com"
+
+fun String.asBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 val releaseKeystore = rootProject.file("nirai-release.keystore")
 val releaseStorePassword = System.getenv("NIRAI_KEYSTORE_PASS")
@@ -26,7 +34,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "NIRAI_API_BASE_URL", "\"${niraiApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "NIRAI_API_BASE_URL", (niraiApiBaseUrlOverride ?: productionApiUrl).asBuildConfigString())
+        buildConfigField("boolean", "NIRAI_LOCAL_DEV_AUTH", "false")
 
         vectorDrawables {
             useSupportLibrary = true
@@ -45,7 +54,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "NIRAI_API_BASE_URL", (niraiApiBaseUrlOverride ?: localEmulatorApiUrl).asBuildConfigString())
+            buildConfigField("boolean", "NIRAI_LOCAL_DEV_AUTH", "true")
+        }
         release {
+            buildConfigField("String", "NIRAI_API_BASE_URL", (niraiApiBaseUrlOverride ?: productionApiUrl).asBuildConfigString())
+            buildConfigField("boolean", "NIRAI_LOCAL_DEV_AUTH", "false")
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

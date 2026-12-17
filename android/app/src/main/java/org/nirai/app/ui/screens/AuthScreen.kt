@@ -27,6 +27,7 @@ import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import org.nirai.app.R
 import org.nirai.app.AppRole
+import org.nirai.app.BuildConfig
 import org.nirai.app.network.NiraiApi
 import java.util.concurrent.TimeUnit
 
@@ -111,12 +112,12 @@ fun AuthScreen(
         }
 
         Text(
-            text = "Firebase phone verification · roles assigned by Core API",
+            text = if (BuildConfig.NIRAI_LOCAL_DEV_AUTH) "LOCAL DEBUG OTP · local Core API only" else "Firebase phone verification · roles assigned by Core API",
             fontSize = 13.sp,
             color = Color(0xFF94A3B8)
         )
         Text(
-            text = "SMS rates may apply. Your number is processed by Firebase for verification.",
+            text = if (BuildConfig.NIRAI_LOCAL_DEV_AUTH) "Debug build: no SMS is sent; local test accounts only." else "SMS rates may apply. Your number is processed by Firebase for verification.",
             fontSize = 10.sp,
             color = Color(0xFF64748B),
             modifier = Modifier.padding(top = 4.dp)
@@ -179,6 +180,9 @@ fun AuthScreen(
 
         if (otpRequested) {
             Spacer(modifier = Modifier.height(12.dp))
+            if (BuildConfig.NIRAI_LOCAL_DEV_AUTH) {
+                Text("Local development code: $otpCode", color = Color(0xFF34D399), fontSize = 13.sp)
+            }
             OutlinedTextField(
                 value = otpCode,
                 onValueChange = { otpCode = it },
@@ -203,6 +207,32 @@ fun AuthScreen(
             onClick = {
                 errorMsg = null
                 isLoading = true
+                if (BuildConfig.NIRAI_LOCAL_DEV_AUTH) {
+                    coroutineScope.launch {
+                        if (!otpRequested) {
+                            if (!phone.trim().matches(Regex("^\\+[1-9]\\d{6,14}$"))) {
+                                errorMsg = "Enter a valid phone number in international format."
+                            } else {
+                                val code = NiraiApi.requestLocalDevOtp(phone.trim())
+                                if (code == null) errorMsg = NiraiApi.lastAuthError ?: "Could not request a local OTP."
+                                else {
+                                    otpCode = code
+                                    otpRequested = true
+                                }
+                            }
+                        } else {
+                            val session = NiraiApi.verifyLocalDevOtp(
+                                phone.trim(),
+                                otpCode.trim(),
+                                displayName.trim().ifBlank { "Local Test Citizen" }
+                            )
+                            if (session == null) errorMsg = NiraiApi.lastAuthError ?: "Local OTP verification failed."
+                            else onLoginSuccess(AppRole.CIVILIAN, session.displayName)
+                        }
+                        isLoading = false
+                    }
+                    return@Button
+                }
                 val currentActivity = activity
                 if (currentActivity == null) {
                     isLoading = false
