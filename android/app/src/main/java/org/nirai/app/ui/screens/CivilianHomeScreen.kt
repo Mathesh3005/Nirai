@@ -71,6 +71,7 @@ fun CivilianHomeScreen() {
     var gestureProgress by remember { mutableStateOf(0f) }
     var isSosTriggered by remember { mutableStateOf(false) }
     var sosStatus by remember { mutableStateOf("") }
+    var terminalCaseMessage by remember { mutableStateOf<String?>(null) }
     var activeCaseId by remember { mutableStateOf<String?>(null) }
     var isCancelling by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -260,6 +261,7 @@ fun CivilianHomeScreen() {
                         )
                         if (caseId != null) {
                             activeCaseId = caseId
+                            terminalCaseMessage = null
                             sosStatus = "SOS ACTIVE — Case: $caseId"
                             Toast.makeText(context, "Emergency SOS Transmitted!", Toast.LENGTH_LONG).show()
                         } else {
@@ -289,29 +291,34 @@ fun CivilianHomeScreen() {
             try {
                 val details = NiraiApi.getCaseById(caseId)
                 if (details != null) {
-                    val status = details.first
-                    val officerName = details.second
-                    val eta = details.third
-                    sosStatus = when (status) {
-                        "raised" -> "SOS Received — Awaiting Verification"
-                        "verifying" -> "Operator Verifying Your Call..."
-                        "unit_assigned" -> "Officer ${officerName ?: ""} assigned — ETA: ${eta ?: "??"}s"
-                        "airborne" -> "Drone Dispatched — Officer ${officerName ?: ""} en route"
-                        "on_scene" -> "Help on scene! Stay calm."
+                    sosStatus = if (details.simulatedDroneDispatch && details.status !in setOf("false_alarm", "resolved")) {
+                        "SIMULATED_DRONE_DISPATCH: ${details.status}. Dashboard demo only; no real aircraft has launched."
+                    } else when (details.status) {
+                        "raised" -> "SOS Received — Control room has your location."
+                        "verifying" -> "Control room is verifying your SOS. Please keep your phone available."
+                        "unit_assigned" -> "Responder ${details.assignedOfficerName ?: ""} assigned — ETA: ${details.etaSeconds ?: "unknown"}s"
+                        "drone_requested" -> "Responder assigned. Drone requested; the control room is checking flight safety. It has not launched yet."
+                        "airborne" -> "Drone Dispatched — airborne and on the way to your location; responder ${details.assignedOfficerName ?: ""} is en route."
+                        "on_scene" -> "Help is on scene! Stay calm and follow responder instructions."
                         "resolved" -> {
                             isSosTriggered = false
                             activeCaseId = null
                             SmsFallbackManager.resetFallbackStatus()
-                            "Case Resolved — You are safe."
+                            "Case resolved by the control room. If you still need help, trigger SOS again."
                         }
                         "false_alarm" -> {
                             isSosTriggered = false
                             activeCaseId = null
                             SmsFallbackManager.resetFallbackStatus()
-                            "Case Cancelled"
+                            if (details.cancelledBy == "civilian") {
+                                "Your SOS was cancelled. If you still need help, trigger SOS again."
+                            } else {
+                                "The control room cancelled this SOS. If you still need help, trigger SOS again or contact emergency services."
+                            }
                         }
-                        else -> "Status: $status"
+                        else -> "SOS status: ${details.status.replace('_', ' ')}"
                     }
+                    if (details.status == "false_alarm" || details.status == "resolved") terminalCaseMessage = sosStatus
                 }
             } catch (_: Exception) { /* retry next cycle */ }
         }
@@ -420,6 +427,16 @@ fun CivilianHomeScreen() {
                 }
             }
 
+            terminalCaseMessage?.let { message ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1E)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0x5530D158), RoundedCornerShape(14.dp))
+                ) {
+                    Text(text = message, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
+                }
+            }
+
             // iOS Live Activity / Dynamic Island Active Case Banner
             AnimatedVisibility(visible = activeCaseId != null && isSosTriggered) {
                 Card(
@@ -450,8 +467,9 @@ fun CivilianHomeScreen() {
                                         val success = NiraiApi.cancelCase(activeCaseId!!)
                                         if (success) {
                                             isSosTriggered = false
-                                            sosStatus = ""
                                             activeCaseId = null
+                                            sosStatus = ""
+                                            terminalCaseMessage = "You cancelled this SOS. If you still need help, trigger SOS again."
                                             SmsFallbackManager.resetFallbackStatus()
                                             Toast.makeText(context, "SOS Cancelled", Toast.LENGTH_SHORT).show()
                                         }
@@ -566,6 +584,22 @@ fun CivilianHomeScreen() {
                                 letterSpacing = (-0.2).sp
                             )
                         } else if (isSosTriggered) {
+                            val sosHeadline = when {
+                                sosStatus.contains("help is on scene", ignoreCase = true) -> "Help On Scene"
+                                sosStatus.contains("simulated_drone_dispatch", ignoreCase = true) -> "Drone Dispatch Simulated"
+                                sosStatus.contains("drone dispatched", ignoreCase = true) -> "Drone Dispatched"
+                                sosStatus.contains("responder", ignoreCase = true) -> "Responder Assigned"
+                                sosStatus.contains("verifying", ignoreCase = true) -> "SOS Being Verified"
+                                else -> "SOS Sent"
+                            }
+                            val sosSubtitle = when {
+                                sosStatus.contains("help is on scene", ignoreCase = true) -> "Follow the responder's instructions"
+                                sosStatus.contains("simulated_drone_dispatch", ignoreCase = true) -> "Dashboard demo only — no aircraft launched"
+                                sosStatus.contains("drone dispatched", ignoreCase = true) -> "Drone airborne and responding"
+                                sosStatus.contains("responder", ignoreCase = true) -> "A responder is on the way"
+                                sosStatus.contains("verifying", ignoreCase = true) -> "Control room is reviewing your alert"
+                                else -> "Your alert and location were sent to the control room"
+                            }
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
@@ -574,13 +608,13 @@ fun CivilianHomeScreen() {
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Help Dispatched",
+                                text = sosHeadline,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Stay calm, stay in line of sight",
+                                text = sosSubtitle,
                                 fontSize = 9.sp,
                                 color = Color.White.copy(alpha = 0.8f),
                                 textAlign = TextAlign.Center,
@@ -702,16 +736,19 @@ fun CivilianHomeScreen() {
 // 5-state Vertical Dispatch Stepper with morph animations
 @Composable
 fun DispatchStepper(status: String) {
+    val normalizedStatus = status.lowercase()
+    val isDroneSimulated = normalizedStatus.contains("simulated_drone_dispatch")
     val isAlertSent = true
-    val isOperatorVerified = status.contains("Verified") || status.contains("assigned") || status.contains("Dispatched") || status.contains("scene") || status.contains("Responded")
-    val isDroneAirborne = status.contains("Dispatched") || status.contains("scene")
-    val isOfficerAssigned = status.contains("assigned") || status.contains("en route") || status.contains("scene")
-    val isEyesOnScene = status.contains("scene") || status.contains("Help on scene")
+    val isVerificationInProgress = normalizedStatus.contains("verifying") || normalizedStatus.contains("verification in progress")
+    val isOperatorVerified = normalizedStatus.contains("operator verified") || normalizedStatus.contains("unit_assigned") || normalizedStatus.contains("responder") || normalizedStatus.contains("drone dispatched") || normalizedStatus.contains("scene")
+    val isDroneAirborne = isDroneSimulated || normalizedStatus.contains("drone dispatched") || normalizedStatus.contains("drone airborne") || normalizedStatus.contains("scene")
+    val isOfficerAssigned = normalizedStatus.contains("responder") || normalizedStatus.contains("officer") || normalizedStatus.contains("scene")
+    val isEyesOnScene = normalizedStatus.contains("on scene") || normalizedStatus.contains("help is on scene")
 
     val steps = listOf(
         Pair("Alert Sent & Geo-Tagged", isAlertSent),
-        Pair("Operator Verified Incident", isOperatorVerified),
-        Pair("Drone Airborne (First Eyes)", isDroneAirborne),
+        Pair(if (isVerificationInProgress && !isOperatorVerified) "Operator Verification In Progress" else "Operator Verified Incident", isVerificationInProgress || isOperatorVerified),
+        Pair(if (isDroneSimulated) "Drone Dispatch (Simulation Only)" else "Drone Airborne (First Eyes)", isDroneAirborne),
         Pair("Officer Assigned & Responding", isOfficerAssigned),
         Pair("First Eyes / Officers on Scene", isEyesOnScene)
     )

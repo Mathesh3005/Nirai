@@ -170,10 +170,10 @@ const DEFAULT_OFFICERS: Officer[] = [
 
 const DEFAULT_DRONES: Drone[] = [
   {
-    id: 'drone-m1',
-    name: 'Mother Alpha (Airborne Command)',
+    id: 'demo-mother-01',
+    name: 'SIMULATED Mother Alpha',
     type: 'mother',
-    status: 'airborne',
+    status: 'docked',
     batteryPct: 98,
     altitudeMeters: 65,
     speedKmh: 48,
@@ -181,27 +181,27 @@ const DEFAULT_DRONES: Drone[] = [
     homeLocation: { lat: 13.0827, lng: 80.2707 }
   },
   {
-    id: 'drone-c1',
-    name: 'Recon Scout 01',
+    id: 'demo-child-01',
+    name: 'SIMULATED Recon Scout 01',
     type: 'child',
     status: 'docked',
     batteryPct: 95,
     altitudeMeters: 0,
     speedKmh: 0,
     location: { lat: 13.0850, lng: 80.2760 },
-    parentMotherId: 'drone-m1',
+    parentMotherId: 'demo-mother-01',
     streamUrl: null
   },
   {
-    id: 'drone-c2',
-    name: 'Recon Scout 02',
+    id: 'demo-child-02',
+    name: 'SIMULATED Recon Scout 02',
     type: 'child',
     status: 'charging',
     batteryPct: 82,
     altitudeMeters: 0,
     speedKmh: 0,
     location: { lat: 13.0850, lng: 80.2760 },
-    parentMotherId: 'drone-m1',
+    parentMotherId: 'demo-mother-01',
     streamUrl: null
   }
 ];
@@ -251,6 +251,7 @@ export function App() {
 
   // Core Data States (Initialized with rich situational baselines)
   const [cases, setCases] = useState<Case[]>(IS_DEMO ? DEFAULT_CASES : []);
+  const [caseActionNotice, setCaseActionNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [officers, setOfficers] = useState<Officer[]>(IS_DEMO ? DEFAULT_OFFICERS : []);
   const [drones, setDrones] = useState<Drone[]>(IS_DEMO ? DEFAULT_DRONES : []);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(IS_DEMO ? DEFAULT_AUDIT_LOGS : []);
@@ -567,37 +568,84 @@ export function App() {
     ...(userSession?.token ? { Authorization: `Bearer ${userSession.token}` } : {})
   });
 
-  const handleVerifyCase = (caseId: string, isFalseAlarm: boolean) => {
+  const handleVerifyCase = async (caseId: string, isFalseAlarm: boolean) => {
     soundFX.playClickTick();
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: isFalseAlarm ? 'false_alarm' : 'verifying', verificationNotes: 'Verified by operator call.' } : c));
-    fetch(`${API_BASE}/v1/cases/${caseId}/verify`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ isFalseAlarm, notes: 'Verified by operator call.' }) }).catch(() => {});
+    setCaseActionNotice(null);
+    try {
+      const response = await fetch(`${API_BASE}/v1/cases/${caseId}/verify`, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify({ isFalseAlarm, notes: 'Control-room verification requested from dashboard.' })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Verification failed (${response.status}).`);
+      if (data.case) setCases(prev => prev.map(c => c.id === caseId ? data.case : c));
+      setCaseActionNotice({ text: 'Verification started. The SOS app will show this update shortly.' });
+    } catch (error) {
+      setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not verify this SOS.', error: true });
+    }
   };
 
   const handleAssignOfficer = (caseId: string, officerUserId: string) => {
     soundFX.playDispatchConfirm();
     const officer = officers.find(o => o.userId === officerUserId);
+    if (IS_DEMO) {
+      setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'SIMULATED Officer', etaSeconds: 180 } : c));
+      setCaseActionNotice({ text: 'SIMULATION ONLY: responder assignment is local to this dashboard; no unit was notified.' });
+      return;
+    }
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'Officer', etaSeconds: 180 } : c));
     fetch(`${API_BASE}/v1/cases/${caseId}/assign`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ officerUserId }) }).catch(() => {});
   };
 
-  const handleConfirmDispatch = (caseId: string, motherDroneId: string, _airspaceConfirmed: boolean) => {
+  const handleConfirmDispatch = async (caseId: string, motherDroneId: string, _airspaceConfirmed: boolean) => {
     soundFX.playDispatchConfirm();
-    fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        droneId: motherDroneId || 'drone-sim-01',
-        pilotInCommand: userSession?.name || 'Operator'
-      })
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.success && d.approvedNow) {
-          setCases((prev) => prev.map((c) => (c.id === caseId ? { ...c, status: 'airborne', droneId: d.mission?.droneId || motherDroneId } : c)));
-        }
-      })
-      .catch(() => {});
-    setDispatchModalCaseId(null);
+    setCaseActionNotice(null);
+    // This is a dashboard-only animation for explicit VITE_DEMO=1 mode. It never
+    // sends a command to the Core API, MQTT, or a physical aircraft.
+    if (IS_DEMO && motherDroneId === 'demo-mother-01') {
+      const targetCase = cases.find(c => c.id === caseId);
+      if (!targetCase) {
+        setCaseActionNotice({ text: 'The selected SOS is no longer available for simulated dispatch.', error: true });
+        return;
+      }
+      try {
+        const response = await fetch(`${API_BASE}/v1/cases/${caseId}/simulate-drone-dispatch`, {
+          method: 'POST', headers: authHeaders(), body: JSON.stringify({})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Simulation update failed (${response.status}).`);
+        setDrones(prev => prev.map(d => d.id === motherDroneId
+          ? { ...d, status: 'airborne', altitudeMeters: 30, speedKmh: 25, location: targetCase.location }
+          : d));
+        setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: targetCase.status } : c));
+        setCaseActionNotice({ text: 'SIMULATION ONLY: mock deployment is synced to the reporting app. No real drone was launched.' });
+      } catch (error) {
+        setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not sync the mock dispatch to the reporting app.', error: true });
+      } finally {
+        setDispatchModalCaseId(null);
+      }
+      return;
+    }
+    try {
+      const response = await fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ droneId: motherDroneId || 'drone-sim-01', pilotInCommand: userSession?.name || 'Operator' })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Drone dispatch failed (${response.status}).`);
+      if (!result.approvedNow) {
+        setCaseActionNotice({ text: 'A second distinct operator approval is required. No drone has launched yet.' });
+        return;
+      }
+      const caseResponse = await fetch(`${API_BASE}/v1/cases/${caseId}`, { headers: authHeaders() });
+      const caseData = caseResponse.ok ? await caseResponse.json() : null;
+      if (caseData?.case) setCases(prev => prev.map(c => c.id === caseId ? caseData.case : c));
+      setCaseActionNotice({ text: 'Dispatch passed the approval gate. The SOS app will show “drone on the way” when the case reports airborne.' });
+    } catch (error) {
+      setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not dispatch the drone.', error: true });
+    } finally {
+      setDispatchModalCaseId(null);
+    }
   };
 
   const handleResolveCase = async (caseId: string) => {
@@ -686,8 +734,18 @@ export function App() {
   };
   const handleCancelCase = async (caseId: string) => {
     if (window.confirm(`Cancel case ${caseId}? This will mark it as false alarm and recall dispatched units.`)) {
-      setCases(prev => prev.filter(c => c.id !== caseId));
-      fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ reason: 'Cancelled by operator' }) }).catch(() => {});
+      setCaseActionNotice(null);
+      try {
+        const response = await fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, {
+          method: 'POST', headers: authHeaders(), body: JSON.stringify({ reason: 'Cancelled by control-room operator' })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Cancel failed (${response.status}).`);
+        if (data.case) setCases(prev => prev.map(c => c.id === caseId ? data.case : c));
+        setCaseActionNotice({ text: 'SOS cancelled. The reporting app will display the cancellation shortly.' });
+      } catch (error) {
+        setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not cancel this SOS.', error: true });
+      }
     }
   };
 
@@ -755,6 +813,12 @@ export function App() {
             <button onClick={acquireLiveGps} className="apple-btn-secondary text-[11px] py-1 px-3 font-medium">Retry GPS</button>
             <button onClick={() => setShowLocationPicker(true)} className="apple-btn-primary text-[11px] py-1 px-3 font-medium">Pick On Map</button>
           </div>
+        </div>
+      )}
+      {caseActionNotice && (
+        <div className={`px-6 py-2 border-b text-xs z-30 ${caseActionNotice.error ? 'bg-rose-500/15 border-rose-400/25 text-rose-100' : 'bg-cyan-500/15 border-cyan-400/25 text-cyan-100'}`} role="status">
+          {caseActionNotice.text}
+          <button className="ml-3 underline" onClick={() => setCaseActionNotice(null)}>Dismiss</button>
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Cpu, BatteryCharging, Radio, CheckSquare, AlertOctagon, Video, ShieldAlert, Play, Battery, Orbit, HardDrive, ChevronUp, ChevronDown } from 'lucide-react';
 import { Drone, Case } from '../types';
 import { checkRedZoneCollision } from './LiveMap';
@@ -25,16 +26,23 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [airspaceChecked, setAirspaceChecked] = useState(false);
-  const [selectedMotherId] = useState('drone-m1');
-
   const motherDrones = drones.filter(d => d.type === 'mother');
   const childDrones = drones.filter(d => d.type === 'child');
   const activeChild = childDrones.find(d => d.status === 'airborne' || d.streamUrl);
   const motherAlpha = motherDrones[0];
+  const selectedMotherId = motherAlpha?.id ?? '';
+  const isMockFleet = selectedMotherId.startsWith('demo-');
 
   const isBlockedByGeofence = selectedCase 
     ? checkRedZoneCollision(selectedCase.location.lat, selectedCase.location.lng) 
     : false;
+  const dispatchBlockReason = isBlockedByGeofence
+    ? 'Restricted airspace: drone launch is blocked.'
+    : !motherAlpha
+      ? 'No enrolled mother drone is available in the Core API fleet.'
+      : !isMockFleet && selectedCase?.status !== 'unit_assigned'
+        ? 'Verify this SOS and assign an on-duty responder before requesting a drone.'
+        : null;
 
   return (
     <div className="w-full max-w-4xl mx-auto transition-all duration-300 select-none">
@@ -253,9 +261,9 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
   )}
 
       {/* Human-in-the-Loop "Confirm Dispatch" Modal */}
-      {dispatchModalCaseId && (
+      {dispatchModalCaseId && createPortal((
         <div className="fixed inset-0 bg-black/70 backdrop-blur-xl flex items-center justify-center z-[9999] p-4">
-          <div className="apple-glass rounded-2xl p-6 max-w-lg w-full shadow-2xl space-y-4">
+          <div className="apple-glass rounded-2xl p-6 max-w-lg w-full max-h-[calc(100vh-2rem)] overflow-y-auto shadow-2xl space-y-4">
             <div className="flex items-center space-x-3 border-b border-white/[0.08] pb-3">
               <div className="p-2.5 bg-[#0071e3]/15 border border-[#0071e3]/30 rounded-xl">
                 <AlertOctagon className="w-6 h-6 text-[#2997ff]" />
@@ -267,14 +275,14 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
             </div>
 
             {/* Geofence collision warning block */}
-            {isBlockedByGeofence && (
+            {dispatchBlockReason && (
               <div className="bg-[#ff453a]/15 border border-[#ff453a]/30 p-3.5 rounded-xl space-y-1">
                 <div className="flex items-center space-x-2 text-[#ff453a] font-semibold text-xs">
                   <span className="w-2 h-2 rounded-full bg-[#ff453a] animate-apple-pulse"></span>
-                  <span>Launch Blocked: Restricted Airspace</span>
+                  <span>Dispatch cannot proceed</span>
                 </div>
                 <p className="text-[12px] text-white/80 leading-relaxed">
-                  The target incident coordinate lies inside designated restricted airspace (Chennai Port Air Command Z-RED-04). Deployment is locked by DGCA regulation.
+                  {dispatchBlockReason}
                 </p>
               </div>
             )}
@@ -286,26 +294,32 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
               </div>
               <div className="flex justify-between">
                 <span className="text-[#86868b]">Assigned Unit:</span>
-                <span className="font-medium text-[#bf5af2]">Mother Alpha (Station Dock 1)</span>
+                <span className="font-medium text-[#bf5af2]">{motherAlpha?.name ?? 'No drone enrolled'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#86868b]">Diagnostics:</span>
-                <span className={isBlockedByGeofence ? 'text-[#ff453a] font-semibold' : 'text-[#30d158] font-semibold'}>
-                  {isBlockedByGeofence ? 'Restricted Zone Conflict' : 'All Systems Nominal'}
+                <span className={dispatchBlockReason ? 'text-[#ff453a] font-semibold' : 'text-[#30d158] font-semibold'}>
+                  {dispatchBlockReason ?? 'Ready for human approval'}
                 </span>
               </div>
             </div>
 
+            {isMockFleet && (
+              <div role="status" className="rounded-xl border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 p-3 text-xs leading-relaxed text-[#ffd60a]">
+                SIMULATION ONLY — assignment and launch checks are simulated. Confirming animates a mock drone in this dashboard; no responder is notified and no real aircraft will be launched.
+              </div>
+            )}
+
             {/* Digital Sky Airspace Verification Box */}
             <div className={`border p-3.5 rounded-xl flex items-start space-x-3 transition-colors ${
-              isBlockedByGeofence 
+              dispatchBlockReason
                 ? 'bg-black/30 border-white/[0.06] opacity-50' 
                 : 'bg-white/[0.03] border-white/[0.08]'
             }`}>
               <input
                 type="checkbox"
                 id="airspaceCheck"
-                disabled={isBlockedByGeofence}
+                disabled={Boolean(dispatchBlockReason)}
                 checked={airspaceChecked}
                 onChange={(e) => setAirspaceChecked(e.target.checked)}
                 className="mt-0.5 w-4 h-4 rounded-md border-white/20 bg-black/60 text-[#0071e3] focus:ring-[#0071e3] disabled:cursor-not-allowed"
@@ -325,13 +339,13 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
                 Cancel
               </button>
               <button
-                disabled={!airspaceChecked || isBlockedByGeofence}
+                disabled={!airspaceChecked || Boolean(dispatchBlockReason)}
                 onClick={() => {
                   onConfirmDispatch(dispatchModalCaseId, selectedMotherId, airspaceChecked);
                   setAirspaceChecked(false);
                 }}
                 className={`text-xs py-2 px-5 apple-pill-btn flex items-center space-x-1.5 font-medium ${
-                  airspaceChecked && !isBlockedByGeofence
+                  airspaceChecked && !dispatchBlockReason
                     ? 'apple-btn-primary'
                     : 'bg-white/[0.05] text-white/40 border border-white/[0.06] cursor-not-allowed'
                 }`}
@@ -342,7 +356,7 @@ export const DroneControlPanel: React.FC<DroneControlPanelProps> = ({
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
     </div>
   );
 };

@@ -14,6 +14,14 @@ data class AuthResult(
     val role: String
 )
 
+data class CaseStatusUpdate(
+    val status: String,
+    val assignedOfficerName: String?,
+    val etaSeconds: String?,
+    val cancelledBy: String?,
+    val simulatedDroneDispatch: Boolean = false
+)
+
 /**
  * NIRAI C2 HTTP Client — communicates exclusively with the NIRAI API gateway.
  */
@@ -427,10 +435,8 @@ object NiraiApi {
         }
     }
 
-    /**
-     * Fetch a single case by ID. Returns Triple(status, assignedOfficerName, etaSeconds) or null.
-     */
-    suspend fun getCaseById(caseId: String): Triple<String, String?, String?>? = withContext(Dispatchers.IO) {
+    /** Fetch the latest server-authoritative status for a case owned by this session. */
+    suspend fun getCaseById(caseId: String): CaseStatusUpdate? = withContext(Dispatchers.IO) {
         try {
             val url = URL("$BASE_URL/v1/cases/$caseId")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -447,15 +453,19 @@ object NiraiApi {
             val response = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
 
-            val statusMatch = Regex(""""status"\s*:\s*"([^"]+)"""").find(response)
-            val officerMatch = Regex(""""assignedOfficerName"\s*:\s*"([^"]+)"""").find(response)
-            val etaMatch = Regex(""""etaSeconds"\s*:\s*(\d+)""").find(response)
-
-            val status = statusMatch?.groupValues?.get(1) ?: return@withContext null
-            val officer = officerMatch?.groupValues?.get(1)
-            val eta = etaMatch?.groupValues?.get(1)
-
-            Triple(status, officer, eta)
+            // Parse the case envelope explicitly; a regex matched the outer `status: "ok"`.
+            val root = org.json.JSONObject(response)
+            val caseJson = root.optJSONObject("case") ?: root
+            val status = caseJson.optString("status").takeIf { it.isNotBlank() && it != "null" }
+                ?: return@withContext null
+            val officer = caseJson.optString("assignedOfficerName")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val eta = caseJson.opt("etaSeconds")?.toString()?.takeUnless { it == "null" }
+            val cancelledBy = caseJson.optString("cancelledBy")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val simulatedDroneDispatch = root.optJSONObject("simulation")
+                ?.optBoolean("simulated", false) == true
+            CaseStatusUpdate(status, officer, eta, cancelledBy, simulatedDroneDispatch)
         } catch (e: Exception) {
             e.printStackTrace()
             null

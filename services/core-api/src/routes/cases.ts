@@ -67,6 +67,9 @@ export function createCasesRouter(
   broadcast: (type: string, payload: unknown) => void
 ) {
   const router = Router();
+  // Volatile, explicitly simulated feedback for the local demo UI. This is kept
+  // separate from CaseStatus: it is never evidence of a real aircraft launch.
+  const simulatedDroneDispatches = new Map<string, { state: 'drone_dispatched'; simulated: true; updatedAt: string }>();
 
   router.post(
     '/v1/sos',
@@ -135,10 +138,41 @@ export function createCasesRouter(
     res.json({
       success: true,
       case: caseRecord,
+      simulation: simulatedDroneDispatches.get(caseRecord.id) ?? null,
       assignedOfficer,
       drone: null
     });
   });
+
+  router.post(
+    '/v1/cases/:id/simulate-drone-dispatch',
+    requireRole('operator', 'supervisor', 'admin'),
+    async (req, res) => {
+      // This endpoint is intentionally unavailable outside local development.
+      // It creates UI feedback only; it does not change case status or publish MQTT.
+      if (config.NODE_ENV !== 'development') {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      const caseRecord = await repo.getCaseById(req.params.id);
+      if (!caseRecord) {
+        res.status(404).json({ error: 'Case not found' });
+        return;
+      }
+      if (caseRecord.status === 'false_alarm' || caseRecord.status === 'resolved') {
+        res.status(409).json({ error: 'Cannot simulate a drone dispatch for a closed case' });
+        return;
+      }
+      const simulation = {
+        state: 'drone_dispatched' as const,
+        simulated: true as const,
+        updatedAt: new Date().toISOString()
+      };
+      simulatedDroneDispatches.set(caseRecord.id, simulation);
+      broadcast('CASE_SIMULATION_UPDATED', { caseId: caseRecord.id, simulation });
+      res.json({ success: true, simulation });
+    }
+  );
 
   router.post(
     '/v1/cases/:id/verify',
