@@ -155,10 +155,18 @@ fun CivilianHomeScreen() {
         val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val locationListener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                val now = System.currentTimeMillis()
+                val prevAge = gpsFixTimeMs?.let { now - it } ?: Long.MAX_VALUE
+                val prevAcc = gpsAccuracyMeters ?: Float.MAX_VALUE
+                val newAcc = if (location.hasAccuracy()) location.accuracy else Float.MAX_VALUE
+                // Keep a very recent, more accurate fix over a coarser network update
+                if (hasGpsFix && prevAge < 10_000 && prevAcc + 15f < newAcc) {
+                    return
+                }
                 currentLat = location.latitude
                 currentLng = location.longitude
                 currentAddress = "${String.format("%.5f", location.latitude)}, ${String.format("%.5f", location.longitude)}"
-                gpsFixTimeMs = location.time
+                gpsFixTimeMs = now
                 gpsAccuracyMeters = if (location.hasAccuracy()) location.accuracy else null
                 hasGpsFix = true
                 coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -183,13 +191,30 @@ fun CivilianHomeScreen() {
         }
 
         try {
-            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                
-                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
-                    locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
-                    // Do not fall back to emulator defaults, network positioning, or cached last-known coordinates.
-                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, locationListener)
+            val hasFine = ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                val providers = buildList {
+                    if (hasFine && locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+                        add(LocationManager.GPS_PROVIDER)
+                    }
+                    if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) {
+                        add(LocationManager.NETWORK_PROVIDER)
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                        locationManager?.isProviderEnabled(LocationManager.FUSED_PROVIDER) == true) {
+                        add(LocationManager.FUSED_PROVIDER)
+                    }
+                }
+                providers.forEach { provider ->
+                    locationManager?.requestLocationUpdates(provider, 1000L, 0f, locationListener)
+                }
+                // Seed with the most recent cached fix if available so indoors users aren't stuck waiting
+                val bestLastKnown = providers
+                    .mapNotNull { provider -> locationManager?.getLastKnownLocation(provider) }
+                    .maxByOrNull { it.time }
+                if (bestLastKnown != null && !hasGpsFix) {
+                    locationListener.onLocationChanged(bestLastKnown)
                 }
             }
         } catch (e: Exception) {
@@ -246,11 +271,11 @@ fun CivilianHomeScreen() {
                         val fixAge = gpsFixTimeMs?.let { System.currentTimeMillis() - it }
                         val lat = currentLat
                         val lng = currentLng
-                        if (!hasGpsFix || lat == null || lng == null || fixAge == null || fixAge !in 0..10_000 ||
-                            gpsAccuracyMeters == null || gpsAccuracyMeters!! > 50f) {
+                        if (!hasGpsFix || lat == null || lng == null || fixAge == null || fixAge !in 0..120_000 ||
+                            (gpsAccuracyMeters != null && gpsAccuracyMeters!! > 200f)) {
                             isSosTriggered = false
-                            sosStatus = "SOS NOT SENT — waiting for fresh GPS (≤10s old, ≤50m accuracy)"
-                            Toast.makeText(context, "Turn on precise location and wait for a fresh GPS fix. SOS was not sent.", Toast.LENGTH_LONG).show()
+                            sosStatus = "SOS NOT SENT — waiting for location fix"
+                            Toast.makeText(context, "Turn on location and wait for a location fix. SOS was not sent.", Toast.LENGTH_LONG).show()
                             return@launch
                         }
                         val caseId = NiraiApi.postSos(
@@ -680,6 +705,25 @@ fun CivilianHomeScreen() {
                         
                         DispatchStepper(status = sosStatus)
 
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "NEARBY PATROL RADAR · SIMULATED",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = 0.4.sp
+                        )
+                        ProximityRadar(
+                            isAppActive = isAppActive,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                        Text(
+                            text = "Blue dots are demo markers, not live officer locations.",
+                            fontSize = 9.sp,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+
                         Spacer(modifier = Modifier.height(16.dp))
 
                         CameraStreamView(
@@ -716,7 +760,7 @@ fun CivilianHomeScreen() {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "CIVILIAN & POLICE PROXIMITY SCAN",
+                                text = "DEMO PATROL RADAR · SIMULATED",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -857,12 +901,14 @@ fun ProximityRadar(
         label = "rotationAngle"
     )
 
-    // Safe civilian, police, and drone stations represented in relative coordinates
+    // Deterministic demo-only patrol markers. Never presented as live officer locations.
     val nodes = remember {
         listOf(
-            Triple(45f, 0.65f, Color(0xFF3B82F6)), // Responding Police (Blue)
-            Triple(165f, 0.45f, Color(0xFF10B981)), // Safe Civilian (Green)
-            Triple(280f, 0.78f, Color(0xFFA855F7))  // Drone Station (Purple)
+            Triple(28f, 0.36f, Color(0xFF3B82F6)),
+            Triple(82f, 0.72f, Color(0xFF3B82F6)),
+            Triple(154f, 0.54f, Color(0xFF3B82F6)),
+            Triple(224f, 0.79f, Color(0xFF3B82F6)),
+            Triple(302f, 0.45f, Color(0xFF3B82F6))
         )
     }
 
@@ -891,6 +937,8 @@ fun ProximityRadar(
                 radius = radius * 0.66f,
                 style = Stroke(1f)
             )
+            // SOS origin at the radar center
+            drawCircle(color = Color(0xFFFF453A), radius = 5f, center = Offset(center, center))
 
             // Dynamic sweeping line
             val angleRad = Math.toRadians(rotationAngle.toDouble())
@@ -941,7 +989,7 @@ fun ProximityRadar(
         }
 
         Text(
-            text = "SCANNING RANGE: 300M",
+            text = "SIMULATED UNITS · 300M",
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
             color = radarColor.copy(alpha = 0.6f),

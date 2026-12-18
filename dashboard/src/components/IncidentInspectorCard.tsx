@@ -297,7 +297,13 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
         </div>
 
         {/* Live Optical Video Feed Container */}
-        <div className="apple-card p-3 rounded-2xl space-y-2 relative overflow-hidden">
+        <div
+          className={`apple-card p-3 rounded-2xl space-y-2 relative overflow-hidden ${!selectedCase.mediaUrl && onSimulateMediaStream ? 'cursor-pointer hover:border-[#2997ff]/50 transition-colors' : ''}`}
+          onClick={() => {
+            if (!selectedCase.mediaUrl && onSimulateMediaStream) onSimulateMediaStream(selectedCase.id);
+          }}
+          title={!selectedCase.mediaUrl && onSimulateMediaStream ? 'Click to open a simulated drone view' : undefined}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-1.5">
               <Video className="w-3.5 h-3.5 text-[#ff453a]" />
@@ -305,9 +311,9 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
             </div>
             <div className="flex items-center space-x-1.5">
               {selectedCase.mediaUrl ? (
-                <span className="text-[9px] bg-[#ff453a]/20 text-[#ff453a] border border-[#ff453a]/30 px-2 py-0.5 rounded-full font-semibold flex items-center space-x-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#ff453a] animate-pulse"></span>
-                  <span>LIVE</span>
+                <span className={`text-[9px] ${selectedCase.mediaUrl.startsWith('data:image/svg+xml') ? 'bg-[#ff9f0a]/15 text-[#ffbd66] border-[#ff9f0a]/30' : 'bg-[#ff453a]/20 text-[#ff453a] border-[#ff453a]/30'} border px-2 py-0.5 rounded-full font-semibold flex items-center space-x-1`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${selectedCase.mediaUrl.startsWith('data:image/svg+xml') ? 'bg-[#ff9f0a]' : 'bg-[#ff453a] animate-pulse'}`}></span>
+                  <span>{selectedCase.mediaUrl.startsWith('data:image/svg+xml') ? 'SIMULATED' : 'LIVE'}</span>
                 </span>
               ) : (
                 <span className="text-[9px] bg-white/[0.06] text-[#86868b] border border-white/[0.08] px-2 py-0.5 rounded-full font-medium">
@@ -315,7 +321,7 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
                 </span>
               )}
               <span className="text-[9px] bg-white/[0.08] text-[#2997ff] border border-white/[0.1] px-2 py-0.5 rounded-full font-medium">
-                1080P
+                {selectedCase.mediaUrl?.startsWith('data:image/svg+xml') ? 'DEMO' : '1080P'}
               </span>
             </div>
           </div>
@@ -325,7 +331,7 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
               {selectedCase.mediaUrl.startsWith('data:image') ? (
                 <img
                   src={selectedCase.mediaUrl}
-                  alt="Live Camera Feed"
+                  alt={selectedCase.mediaUrl.startsWith('data:image/svg+xml') ? 'Simulated animated drone camera view' : 'Live Camera Feed'}
                   className={`w-full h-full object-cover transition-all duration-300 ${
                     isThermal ? 'filter invert contrast-150 saturate-200 hue-rotate-90' : ''
                   }`}
@@ -362,7 +368,7 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
                   {selectedCase.location.lat.toFixed(4)}°N, {selectedCase.location.lng.toFixed(4)}°E
                 </span>
                 <button
-                  onClick={() => setIsThermal(!isThermal)}
+                  onClick={(event) => { event.stopPropagation(); setIsThermal(!isThermal); }}
                   className={`text-[9px] px-2 py-0.5 rounded-md font-medium backdrop-blur-md transition-all ${
                     isThermal
                       ? 'bg-[#30d158] text-black font-semibold'
@@ -376,17 +382,18 @@ export const IncidentInspectorCard: React.FC<IncidentInspectorCardProps> = ({
           ) : (
             <div className="w-full h-24 bg-white/[0.02] border border-dashed border-white/[0.12] rounded-xl flex flex-col items-center justify-center p-3 text-center">
               <Video className="w-5 h-5 text-[#86868b] mb-1 opacity-60" />
-              <span className="text-[11px] text-[#86868b]">Waiting for mobile A/V stream</span>
+              <span className="text-[11px] text-[#86868b]">Click to open a simulated aerial view</span>
               {onSimulateMediaStream && (
                 <button
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.stopPropagation();
                     soundFX.playClickTick();
                     onSimulateMediaStream(selectedCase.id);
                   }}
                   className="mt-2 text-[10px] apple-btn-primary px-2.5 py-1 flex items-center space-x-1 font-medium"
                 >
                   <Play className="w-2.5 h-2.5" />
-                  <span>Start Live A/V Simulation</span>
+                  <span>Start Demo Feed</span>
                 </button>
               )}
             </div>
