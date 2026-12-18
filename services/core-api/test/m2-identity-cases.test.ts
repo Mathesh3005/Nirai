@@ -155,6 +155,12 @@ describe('M2 Identity, Roles, Case State Machine & Audit Chain', () => {
       .send({ idempotencyKey: idemKey, lat: 13.085, lng: 80.275, address: 'Anna Flyover' });
     expect(first.status).toBe(201);
     expect(first.body.idempotentReplay).toBe(false);
+    const createdEvent = broadcasts.find((event) => event.type === 'CASE_CREATED');
+    expect(createdEvent).toBeDefined();
+    expect(createdEvent?.payload).toMatchObject({
+      id: first.body.caseId,
+      location: { lat: 13.085, lng: 80.275 }
+    });
 
     const replay = await request(app)
       .post('/v1/sos')
@@ -323,5 +329,42 @@ describe('M2 Identity, Roles, Case State Machine & Audit Chain', () => {
       password: 'WrongPassword!'
     });
     expect(badPassRes.status).toBe(401);
+  });
+
+  it('delivers a development-only simulated drone update to the reporting app without changing real case status', async () => {
+    const devConfig = loadConfig({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgres://localhost/test',
+      JWT_SECRET: TEST_SECRET
+    });
+    app = createApp(devConfig, {
+      repo,
+      async checkReady() {
+        return { postgres: true, postgis: true };
+      }
+    }, (type, payload) => broadcasts.push({ type, payload }));
+
+    const civilian = await loginOtp('+919876543210', 'Priya');
+    const created = await request(app)
+      .post('/v1/sos')
+      .set('Authorization', `Bearer ${civilian.body.token}`)
+      .send({ idempotencyKey: crypto.randomUUID(), lat: 13.0827, lng: 80.2707 });
+    expect(created.status).toBe(201);
+
+    const operatorToken = await loginOperator('operator@nirai.local', 'StrongOpPass!2026', OPERATOR_TOTP_SECRET);
+    const simulated = await request(app)
+      .post(`/v1/cases/${created.body.caseId}/simulate-drone-dispatch`)
+      .set('Authorization', `Bearer ${operatorToken}`)
+      .send({});
+    expect(simulated.status).toBe(200);
+    expect(simulated.body.simulation).toMatchObject({ state: 'drone_dispatched', simulated: true });
+
+    const status = await request(app)
+      .get(`/v1/cases/${created.body.caseId}`)
+      .set('Authorization', `Bearer ${civilian.body.token}`);
+    expect(status.status).toBe(200);
+    expect(status.body.case.status).toBe('raised');
+    expect(status.body.simulation.simulated).toBe(true);
+    expect(broadcasts.some((event) => event.type === 'CASE_SIMULATION_UPDATED')).toBe(true);
   });
 });

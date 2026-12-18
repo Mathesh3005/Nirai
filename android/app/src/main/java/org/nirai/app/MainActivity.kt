@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.nirai.app.network.NiraiApi
+import com.google.firebase.auth.FirebaseAuth
 import org.nirai.app.ui.screens.AuthScreen
 import org.nirai.app.ui.screens.CivilianHomeScreen
 import org.nirai.app.ui.screens.PoliceHomeScreen
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onLogout = {
                                             NiraiApi.clearSession()
+                                            FirebaseAuth.getInstance().signOut()
                                             isAuthenticated = false
                                             currentTab = NavTab.HOME
                                         }

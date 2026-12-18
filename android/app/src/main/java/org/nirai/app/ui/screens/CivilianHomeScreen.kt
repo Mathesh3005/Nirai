@@ -71,14 +71,17 @@ fun CivilianHomeScreen() {
     var gestureProgress by remember { mutableStateOf(0f) }
     var isSosTriggered by remember { mutableStateOf(false) }
     var sosStatus by remember { mutableStateOf("") }
+    var terminalCaseMessage by remember { mutableStateOf<String?>(null) }
     var activeCaseId by remember { mutableStateOf<String?>(null) }
     var isCancelling by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     // Real GPS
-    var currentLat by remember { mutableStateOf(13.0827) }
-    var currentLng by remember { mutableStateOf(80.2707) }
-    var currentAddress by remember { mutableStateOf("Chennai, Tamil Nadu") }
+    var currentLat by remember { mutableStateOf<Double?>(null) }
+    var currentLng by remember { mutableStateOf<Double?>(null) }
+    var currentAddress by remember { mutableStateOf<String?>(null) }
+    var gpsFixTimeMs by remember { mutableStateOf<Long?>(null) }
+    var gpsAccuracyMeters by remember { mutableStateOf<Float?>(null) }
     var hasGpsFix by remember { mutableStateOf(false) }
     var gpsPermissionGranted by remember { mutableStateOf(false) }
 
@@ -152,8 +155,19 @@ fun CivilianHomeScreen() {
         val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val locationListener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                val now = System.currentTimeMillis()
+                val prevAge = gpsFixTimeMs?.let { now - it } ?: Long.MAX_VALUE
+                val prevAcc = gpsAccuracyMeters ?: Float.MAX_VALUE
+                val newAcc = if (location.hasAccuracy()) location.accuracy else Float.MAX_VALUE
+                // Keep a very recent, more accurate fix over a coarser network update
+                if (hasGpsFix && prevAge < 10_000 && prevAcc + 15f < newAcc) {
+                    return
+                }
                 currentLat = location.latitude
                 currentLng = location.longitude
+                currentAddress = "${String.format("%.5f", location.latitude)}, ${String.format("%.5f", location.longitude)}"
+                gpsFixTimeMs = now
+                gpsAccuracyMeters = if (location.hasAccuracy()) location.accuracy else null
                 hasGpsFix = true
                 coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     try {
@@ -177,25 +191,30 @@ fun CivilianHomeScreen() {
         }
 
         try {
-            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                
-                if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
-                    locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000, 5f, locationListener)
+            val hasFine = ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                val providers = buildList {
+                    if (hasFine && locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+                        add(LocationManager.GPS_PROVIDER)
+                    }
+                    if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) {
+                        add(LocationManager.NETWORK_PROVIDER)
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                        locationManager?.isProviderEnabled(LocationManager.FUSED_PROVIDER) == true) {
+                        add(LocationManager.FUSED_PROVIDER)
+                    }
                 }
-                if (locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true) {
-                    locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000, 5f, locationListener)
+                providers.forEach { provider ->
+                    locationManager?.requestLocationUpdates(provider, 1000L, 0f, locationListener)
                 }
-                val lastKnown = try {
-                    locationManager?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                        ?: locationManager?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                } catch (_: Exception) { null }
-
-                lastKnown?.let {
-                    currentLat = it.latitude
-                    currentLng = it.longitude
-                    hasGpsFix = true
-                    currentAddress = "${String.format("%.4f", it.latitude)}, ${String.format("%.4f", it.longitude)}"
+                // Seed with the most recent cached fix if available so indoors users aren't stuck waiting
+                val bestLastKnown = providers
+                    .mapNotNull { provider -> locationManager?.getLastKnownLocation(provider) }
+                    .maxByOrNull { it.time }
+                if (bestLastKnown != null && !hasGpsFix) {
+                    locationListener.onLocationChanged(bestLastKnown)
                 }
             }
         } catch (e: Exception) {
@@ -247,32 +266,38 @@ fun CivilianHomeScreen() {
             if (gestureProgress >= 1f) {
                 isSosTriggered = true
                 sosStatus = "Transmitting SOS to NIRAI C2..."
-                val lat = if (hasGpsFix) currentLat else 13.0827
-                val lng = if (hasGpsFix) currentLng else 80.2707
-
                 coroutineScope.launch {
                     try {
+                        val fixAge = gpsFixTimeMs?.let { System.currentTimeMillis() - it }
+                        val lat = currentLat
+                        val lng = currentLng
+                        if (!hasGpsFix || lat == null || lng == null || fixAge == null || fixAge !in 0..120_000 ||
+                            (gpsAccuracyMeters != null && gpsAccuracyMeters!! > 200f)) {
+                            isSosTriggered = false
+                            sosStatus = "SOS NOT SENT — waiting for location fix"
+                            Toast.makeText(context, "Turn on location and wait for a location fix. SOS was not sent.", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
                         val caseId = NiraiApi.postSos(
                             lat = lat, lng = lng,
                             reporterName = "Civilian User",
-                            reporterPhone = "+919876543210",
-                            address = currentAddress
+                            reporterPhone = "",
+                            address = currentAddress ?: "GPS location"
                         )
-                        activeCaseId = caseId
-                        sosStatus = "SOS ACTIVE — Case: ${caseId ?: "Unknown"}"
-                        Toast.makeText(context, "Emergency SOS Transmitted!", Toast.LENGTH_LONG).show()
+                        if (caseId != null) {
+                            activeCaseId = caseId
+                            terminalCaseMessage = null
+                            sosStatus = "SOS ACTIVE — Case: $caseId"
+                            Toast.makeText(context, "Emergency SOS Transmitted!", Toast.LENGTH_LONG).show()
+                        } else {
+                            isSosTriggered = false
+                            sosStatus = "SOS FAILED — Core API did not confirm receipt. Retry when connected."
+                            Toast.makeText(context, "SOS not confirmed by the server. Retry when connected.", Toast.LENGTH_LONG).show()
+                        }
                     } catch (e: Exception) {
-                        val smsSent = SmsFallbackManager.sendOfflineSosPayload(
-                            userId = "usr-mobile",
-                            lat = lat,
-                            lng = lng
-                        )
-                        sosStatus = if (smsSent) "SOS via SMS (Offline Mode)" else "SOS FAILED — Retry"
-                        Toast.makeText(
-                            context,
-                            if (smsSent) "Network unavailable — SOS sent via SMS" else "SOS failed — check connectivity",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        isSosTriggered = false
+                        sosStatus = "SOS FAILED — server receipt unavailable. Retry when connected."
+                        Toast.makeText(context, "SOS not confirmed. Check network and retry.", Toast.LENGTH_LONG).show()
                     }
                 }
             } else {
@@ -291,29 +316,34 @@ fun CivilianHomeScreen() {
             try {
                 val details = NiraiApi.getCaseById(caseId)
                 if (details != null) {
-                    val status = details.first
-                    val officerName = details.second
-                    val eta = details.third
-                    sosStatus = when (status) {
-                        "raised" -> "SOS Received — Awaiting Verification"
-                        "verifying" -> "Operator Verifying Your Call..."
-                        "unit_assigned" -> "Officer ${officerName ?: ""} assigned — ETA: ${eta ?: "??"}s"
-                        "airborne" -> "Drone Dispatched — Officer ${officerName ?: ""} en route"
-                        "on_scene" -> "Help on scene! Stay calm."
+                    sosStatus = if (details.simulatedDroneDispatch && details.status !in setOf("false_alarm", "resolved")) {
+                        "SIMULATED_DRONE_DISPATCH: ${details.status}. Dashboard demo only; no real aircraft has launched."
+                    } else when (details.status) {
+                        "raised" -> "SOS Received — Control room has your location."
+                        "verifying" -> "Control room is verifying your SOS. Please keep your phone available."
+                        "unit_assigned" -> "Responder ${details.assignedOfficerName ?: ""} assigned — ETA: ${details.etaSeconds ?: "unknown"}s"
+                        "drone_requested" -> "Responder assigned. Drone requested; the control room is checking flight safety. It has not launched yet."
+                        "airborne" -> "Drone Dispatched — airborne and on the way to your location; responder ${details.assignedOfficerName ?: ""} is en route."
+                        "on_scene" -> "Help is on scene! Stay calm and follow responder instructions."
                         "resolved" -> {
                             isSosTriggered = false
                             activeCaseId = null
                             SmsFallbackManager.resetFallbackStatus()
-                            "Case Resolved — You are safe."
+                            "Case resolved by the control room. If you still need help, trigger SOS again."
                         }
                         "false_alarm" -> {
                             isSosTriggered = false
                             activeCaseId = null
                             SmsFallbackManager.resetFallbackStatus()
-                            "Case Cancelled"
+                            if (details.cancelledBy == "civilian") {
+                                "Your SOS was cancelled. If you still need help, trigger SOS again."
+                            } else {
+                                "The control room cancelled this SOS. If you still need help, trigger SOS again or contact emergency services."
+                            }
                         }
-                        else -> "Status: $status"
+                        else -> "SOS status: ${details.status.replace('_', ' ')}"
                     }
+                    if (details.status == "false_alarm" || details.status == "resolved") terminalCaseMessage = sosStatus
                 }
             } catch (_: Exception) { /* retry next cycle */ }
         }
@@ -405,7 +435,7 @@ fun CivilianHomeScreen() {
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = currentAddress,
+                        text = currentAddress ?: "Waiting for a fresh GPS fix...",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White,
@@ -413,12 +443,22 @@ fun CivilianHomeScreen() {
                     )
                     if (hasGpsFix) {
                         Text(
-                            text = "Lat: ${String.format("%.4f", currentLat)}° • Lng: ${String.format("%.4f", currentLng)}°",
+                            text = "Lat: ${String.format("%.4f", currentLat ?: 0.0)}° • Lng: ${String.format("%.4f", currentLng ?: 0.0)}°",
                             style = TabularTypography.telemetrySmall,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
                             modifier = Modifier.padding(top = 2.dp)
                         )
                     }
+                }
+            }
+
+            terminalCaseMessage?.let { message ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C1E)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, Color(0x5530D158), RoundedCornerShape(14.dp))
+                ) {
+                    Text(text = message, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
                 }
             }
 
@@ -452,8 +492,9 @@ fun CivilianHomeScreen() {
                                         val success = NiraiApi.cancelCase(activeCaseId!!)
                                         if (success) {
                                             isSosTriggered = false
-                                            sosStatus = ""
                                             activeCaseId = null
+                                            sosStatus = ""
+                                            terminalCaseMessage = "You cancelled this SOS. If you still need help, trigger SOS again."
                                             SmsFallbackManager.resetFallbackStatus()
                                             Toast.makeText(context, "SOS Cancelled", Toast.LENGTH_SHORT).show()
                                         }
@@ -568,6 +609,22 @@ fun CivilianHomeScreen() {
                                 letterSpacing = (-0.2).sp
                             )
                         } else if (isSosTriggered) {
+                            val sosHeadline = when {
+                                sosStatus.contains("help is on scene", ignoreCase = true) -> "Help On Scene"
+                                sosStatus.contains("simulated_drone_dispatch", ignoreCase = true) -> "Drone Dispatch Simulated"
+                                sosStatus.contains("drone dispatched", ignoreCase = true) -> "Drone Dispatched"
+                                sosStatus.contains("responder", ignoreCase = true) -> "Responder Assigned"
+                                sosStatus.contains("verifying", ignoreCase = true) -> "SOS Being Verified"
+                                else -> "SOS Sent"
+                            }
+                            val sosSubtitle = when {
+                                sosStatus.contains("help is on scene", ignoreCase = true) -> "Follow the responder's instructions"
+                                sosStatus.contains("simulated_drone_dispatch", ignoreCase = true) -> "Dashboard demo only — no aircraft launched"
+                                sosStatus.contains("drone dispatched", ignoreCase = true) -> "Drone airborne and responding"
+                                sosStatus.contains("responder", ignoreCase = true) -> "A responder is on the way"
+                                sosStatus.contains("verifying", ignoreCase = true) -> "Control room is reviewing your alert"
+                                else -> "Your alert and location were sent to the control room"
+                            }
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = null,
@@ -576,13 +633,13 @@ fun CivilianHomeScreen() {
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Help Dispatched",
+                                text = sosHeadline,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Stay calm, stay in line of sight",
+                                text = sosSubtitle,
                                 fontSize = 9.sp,
                                 color = Color.White.copy(alpha = 0.8f),
                                 textAlign = TextAlign.Center,
@@ -648,6 +705,25 @@ fun CivilianHomeScreen() {
                         
                         DispatchStepper(status = sosStatus)
 
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "NEARBY PATROL RADAR · SIMULATED",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = 0.4.sp
+                        )
+                        ProximityRadar(
+                            isAppActive = isAppActive,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                        Text(
+                            text = "Blue dots are demo markers, not live officer locations.",
+                            fontSize = 9.sp,
+                            color = Color(0xFF94A3B8),
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+
                         Spacer(modifier = Modifier.height(16.dp))
 
                         CameraStreamView(
@@ -684,7 +760,7 @@ fun CivilianHomeScreen() {
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "CIVILIAN & POLICE PROXIMITY SCAN",
+                                text = "DEMO PATROL RADAR · SIMULATED",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -704,16 +780,19 @@ fun CivilianHomeScreen() {
 // 5-state Vertical Dispatch Stepper with morph animations
 @Composable
 fun DispatchStepper(status: String) {
+    val normalizedStatus = status.lowercase()
+    val isDroneSimulated = normalizedStatus.contains("simulated_drone_dispatch")
     val isAlertSent = true
-    val isOperatorVerified = status.contains("Verified") || status.contains("assigned") || status.contains("Dispatched") || status.contains("scene") || status.contains("Responded")
-    val isDroneAirborne = status.contains("Dispatched") || status.contains("scene")
-    val isOfficerAssigned = status.contains("assigned") || status.contains("en route") || status.contains("scene")
-    val isEyesOnScene = status.contains("scene") || status.contains("Help on scene")
+    val isVerificationInProgress = normalizedStatus.contains("verifying") || normalizedStatus.contains("verification in progress")
+    val isOperatorVerified = normalizedStatus.contains("operator verified") || normalizedStatus.contains("unit_assigned") || normalizedStatus.contains("responder") || normalizedStatus.contains("drone dispatched") || normalizedStatus.contains("scene")
+    val isDroneAirborne = isDroneSimulated || normalizedStatus.contains("drone dispatched") || normalizedStatus.contains("drone airborne") || normalizedStatus.contains("scene")
+    val isOfficerAssigned = normalizedStatus.contains("responder") || normalizedStatus.contains("officer") || normalizedStatus.contains("scene")
+    val isEyesOnScene = normalizedStatus.contains("on scene") || normalizedStatus.contains("help is on scene")
 
     val steps = listOf(
         Pair("Alert Sent & Geo-Tagged", isAlertSent),
-        Pair("Operator Verified Incident", isOperatorVerified),
-        Pair("Drone Airborne (First Eyes)", isDroneAirborne),
+        Pair(if (isVerificationInProgress && !isOperatorVerified) "Operator Verification In Progress" else "Operator Verified Incident", isVerificationInProgress || isOperatorVerified),
+        Pair(if (isDroneSimulated) "Drone Dispatch (Simulation Only)" else "Drone Airborne (First Eyes)", isDroneAirborne),
         Pair("Officer Assigned & Responding", isOfficerAssigned),
         Pair("First Eyes / Officers on Scene", isEyesOnScene)
     )
@@ -822,12 +901,14 @@ fun ProximityRadar(
         label = "rotationAngle"
     )
 
-    // Safe civilian, police, and drone stations represented in relative coordinates
+    // Deterministic demo-only patrol markers. Never presented as live officer locations.
     val nodes = remember {
         listOf(
-            Triple(45f, 0.65f, Color(0xFF3B82F6)), // Responding Police (Blue)
-            Triple(165f, 0.45f, Color(0xFF10B981)), // Safe Civilian (Green)
-            Triple(280f, 0.78f, Color(0xFFA855F7))  // Drone Station (Purple)
+            Triple(28f, 0.36f, Color(0xFF3B82F6)),
+            Triple(82f, 0.72f, Color(0xFF3B82F6)),
+            Triple(154f, 0.54f, Color(0xFF3B82F6)),
+            Triple(224f, 0.79f, Color(0xFF3B82F6)),
+            Triple(302f, 0.45f, Color(0xFF3B82F6))
         )
     }
 
@@ -856,6 +937,8 @@ fun ProximityRadar(
                 radius = radius * 0.66f,
                 style = Stroke(1f)
             )
+            // SOS origin at the radar center
+            drawCircle(color = Color(0xFFFF453A), radius = 5f, center = Offset(center, center))
 
             // Dynamic sweeping line
             val angleRad = Math.toRadians(rotationAngle.toDouble())
@@ -906,7 +989,7 @@ fun ProximityRadar(
         }
 
         Text(
-            text = "SCANNING RANGE: 300M",
+            text = "SIMULATED UNITS · 300M",
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
             color = radarColor.copy(alpha = 0.6f),

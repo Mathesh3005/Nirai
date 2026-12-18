@@ -3,6 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val niraiApiBaseUrl = (System.getenv("NIRAI_API_BASE_URL") ?: "https://nirai-core-api.onrender.com")
+    .trimEnd('/')
+
+val releaseKeystore = rootProject.file("nirai-release.keystore")
+val releaseStorePassword = System.getenv("NIRAI_KEYSTORE_PASS")
+val releaseKeyAlias = System.getenv("NIRAI_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("NIRAI_KEY_PASS")
+val releaseSigningReady = releaseKeystore.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "org.nirai.drone"
     compileSdk = 34
@@ -13,6 +25,25 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "NIRAI_API_BASE_URL", "\"${niraiApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    }
+
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
@@ -26,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {

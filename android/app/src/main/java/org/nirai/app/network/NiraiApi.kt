@@ -7,11 +7,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-data class OtpRequestResult(
-    val reqId: String,
-    val devOtp: String?
-)
-
 data class AuthResult(
     val token: String,
     val userId: String,
@@ -19,12 +14,24 @@ data class AuthResult(
     val role: String
 )
 
+data class CaseStatusUpdate(
+    val status: String,
+    val assignedOfficerName: String?,
+    val etaSeconds: String?,
+    val cancelledBy: String?,
+    val simulatedDroneDispatch: Boolean = false
+)
+
 /**
  * NIRAI C2 HTTP Client — communicates exclusively with the NIRAI API gateway.
  */
 object NiraiApi {
 
-    var BASE_URL = "http://10.0.2.2:8080"
+    val BASE_URL = org.nirai.app.BuildConfig.NIRAI_API_BASE_URL
+
+    @Volatile
+    var lastAuthError: String? = null
+        private set
 
     @Volatile
     var authToken: String? = null
@@ -57,68 +64,120 @@ object NiraiApi {
         }
     }
 
-    suspend fun requestOtp(phone: String, displayName: String? = null): OtpRequestResult? =
+    suspend fun createFirebaseSession(firebaseIdToken: String, displayName: String? = null): AuthResult? =
         withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
             try {
-                val url = URL("$BASE_URL/v1/auth/otp/request")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                conn = (URL("$BASE_URL/v1/auth/firebase/session").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
+                    setRequestProperty("Authorization", "Bearer $firebaseIdToken")
+                    setRequestProperty("Accept", "application/json")
                     setRequestProperty("Content-Type", "application/json")
+                    // Free Render instances may cold-start on the first login request.
+                    connectTimeout = 20000
+                    readTimeout = 90000
                     doOutput = true
-                    connectTimeout = 5000
-                    readTimeout = 5000
                 }
-                val namePart = if (!displayName.isNullOrBlank()) """, "displayName": "${jsonEscape(displayName)}"""" else ""
-                val body = """{"phone": "${jsonEscape(phone)}"$namePart}"""
-                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
-                val code = conn.responseCode
-                val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                conn.disconnect()
-                if (code !in 200..299) return@withContext null
-
-                val reqId = Regex(""""reqId"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
-                val devOtp = Regex(""""devOtp"\s*:\s*"(\d{6})"""").find(response)?.groupValues?.get(1)
-                OtpRequestResult(reqId = reqId, devOtp = devOtp)
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
-            }
-        }
-
-    suspend fun verifyOtp(phone: String, code: String, name: String? = null): AuthResult? =
-        withContext(Dispatchers.IO) {
-            try {
-                val url = URL("$BASE_URL/v1/auth/otp/verify")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                }
-                val namePart = if (!name.isNullOrBlank()) """, "name": "${jsonEscape(name)}"""" else ""
-                val body = """{"phone": "${jsonEscape(phone)}", "code": "${jsonEscape(code)}"$namePart}"""
-                OutputStreamWriter(conn.outputStream).use { it.write(body); it.flush() }
+                val safeName = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                val body = if (safeName == null) "{}" else "{\"displayName\":\"${jsonEscape(safeName)}\"}"
+                OutputStreamWriter(conn.outputStream).use { it.write(body) }
                 val status = conn.responseCode
                 val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader()?.readText().orEmpty()
-                conn.disconnect()
-                if (status !in 200..299) return@withContext null
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""")
+                        .find(response)?.groupValues?.get(1)
+                        ?: "Core API rejected the Firebase session (HTTP $status)."
+                    return@withContext null
+                }
 
                 val token = Regex(""""token"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
-                    ?: return@withContext null
-                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: ""
+                    ?: run { lastAuthError = "Core API returned an invalid session response."; return@withContext null }
+                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1).orEmpty()
                 val displayName = Regex(""""name"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "Citizen"
                 val role = Regex(""""role"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "civilian"
 
                 authToken = token
                 currentUserId = userId
                 currentUserRole = role
-                AuthResult(token = token, userId = userId, displayName = displayName, role = role)
+                lastAuthError = null
+                AuthResult(token, userId, displayName, role)
             } catch (e: Exception) {
-                e.printStackTrace()
+                lastAuthError = "Cannot reach Core API at $BASE_URL. ${e.localizedMessage ?: "Check network access."}"
                 null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+    /** Local-only OTP entry points used by debug builds when Firebase SMS is unavailable. */
+    suspend fun requestLocalDevOtp(phone: String): String? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$BASE_URL/v1/auth/otp/request").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                connectTimeout = 5000
+                readTimeout = 5000
+                doOutput = true
+            }
+            val body = """{"phone":"${jsonEscape(phone)}"}"""
+            OutputStreamWriter(conn.outputStream).use { it.write(body) }
+            val status = conn.responseCode
+            val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                    ?: "Local Core API rejected the OTP request (HTTP $status)."
+                return@withContext null
+            }
+            lastAuthError = null
+            Regex(""""devOtp"\s*:\s*"(\d{6})"""").find(response)?.groupValues?.get(1)
+                ?: run { lastAuthError = "Local API did not return a development OTP. Check NODE_ENV is not production."; null }
+        } catch (e: Exception) {
+            lastAuthError = "Cannot reach local Core API at $BASE_URL. ${e.localizedMessage ?: "Check Docker."}"
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun verifyLocalDevOtp(phone: String, code: String, displayName: String): AuthResult? =
+        withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$BASE_URL/v1/auth/otp/verify").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                }
+                val body = """{"phone":"${jsonEscape(phone)}","code":"${jsonEscape(code)}","name":"${jsonEscape(displayName)}"}"""
+                OutputStreamWriter(conn.outputStream).use { it.write(body) }
+                val status = conn.responseCode
+                val response = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (status !in 200..299) {
+                    lastAuthError = Regex(""""error"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                        ?: "Local Core API rejected OTP verification (HTTP $status)."
+                    return@withContext null
+                }
+                val token = Regex(""""token"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1)
+                    ?: run { lastAuthError = "Local API returned an invalid session."; return@withContext null }
+                val userId = Regex(""""id"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1).orEmpty()
+                val name = Regex(""""name"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: displayName
+                val role = Regex(""""role"\s*:\s*"([^"]+)"""").find(response)?.groupValues?.get(1) ?: "civilian"
+                authToken = token
+                currentUserId = userId
+                currentUserRole = role
+                lastAuthError = null
+                AuthResult(token, userId, name, role)
+            } catch (e: Exception) {
+                lastAuthError = "Cannot reach local Core API at $BASE_URL. ${e.localizedMessage ?: "Check Docker."}"
+                null
+            } finally {
+                conn?.disconnect()
             }
         }
 
@@ -142,8 +201,9 @@ object NiraiApi {
                 setRequestProperty("Idempotency-Key", idempotencyKey)
                 applyAuth(this)
                 doOutput = true
-                connectTimeout = 4000
-                readTimeout = 4000
+                // A first SOS can wake a sleeping free Render API; wait for a confirmed response.
+                connectTimeout = 20000
+                readTimeout = 90000
             }
             val body = """
                 {
@@ -375,10 +435,8 @@ object NiraiApi {
         }
     }
 
-    /**
-     * Fetch a single case by ID. Returns Triple(status, assignedOfficerName, etaSeconds) or null.
-     */
-    suspend fun getCaseById(caseId: String): Triple<String, String?, String?>? = withContext(Dispatchers.IO) {
+    /** Fetch the latest server-authoritative status for a case owned by this session. */
+    suspend fun getCaseById(caseId: String): CaseStatusUpdate? = withContext(Dispatchers.IO) {
         try {
             val url = URL("$BASE_URL/v1/cases/$caseId")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -395,15 +453,19 @@ object NiraiApi {
             val response = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
 
-            val statusMatch = Regex(""""status"\s*:\s*"([^"]+)"""").find(response)
-            val officerMatch = Regex(""""assignedOfficerName"\s*:\s*"([^"]+)"""").find(response)
-            val etaMatch = Regex(""""etaSeconds"\s*:\s*(\d+)""").find(response)
-
-            val status = statusMatch?.groupValues?.get(1) ?: return@withContext null
-            val officer = officerMatch?.groupValues?.get(1)
-            val eta = etaMatch?.groupValues?.get(1)
-
-            Triple(status, officer, eta)
+            // Parse the case envelope explicitly; a regex matched the outer `status: "ok"`.
+            val root = org.json.JSONObject(response)
+            val caseJson = root.optJSONObject("case") ?: root
+            val status = caseJson.optString("status").takeIf { it.isNotBlank() && it != "null" }
+                ?: return@withContext null
+            val officer = caseJson.optString("assignedOfficerName")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val eta = caseJson.opt("etaSeconds")?.toString()?.takeUnless { it == "null" }
+            val cancelledBy = caseJson.optString("cancelledBy")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val simulatedDroneDispatch = root.optJSONObject("simulation")
+                ?.optBoolean("simulated", false) == true
+            CaseStatusUpdate(status, officer, eta, cancelledBy, simulatedDroneDispatch)
         } catch (e: Exception) {
             e.printStackTrace()
             null

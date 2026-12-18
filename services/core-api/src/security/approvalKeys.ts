@@ -9,17 +9,17 @@ export interface ApprovalKeyPair {
 export function loadOrGenerateApprovalKeyPair(env: NodeJS.ProcessEnv = process.env): ApprovalKeyPair {
   const pub = env.APPROVAL_PUBLIC_KEY_PEM;
   const priv = env.APPROVAL_PRIVATE_KEY_PEM;
-  const keyId = env.APPROVAL_PUBLIC_KEY_ID || 'nirai-gate-ed25519-v1';
+  const configuredKeyId = env.APPROVAL_PUBLIC_KEY_ID;
 
   if (pub && priv) {
     return {
-      publicKeyId: keyId,
+      publicKeyId: configuredKeyId || 'nirai-gate-ed25519-v1',
       publicKeyPem: pub.replace(/\\n/g, '\n'),
       privateKeyPem: priv.replace(/\\n/g, '\n')
     };
   }
 
-  if (env.NODE_ENV === 'production') {
+  if (env.NODE_ENV === 'production' && env.ALLOW_EPHEMERAL_APPROVAL_KEYS !== 'true') {
     throw new Error('APPROVAL_PUBLIC_KEY_PEM and APPROVAL_PRIVATE_KEY_PEM are required in production');
   }
 
@@ -29,7 +29,9 @@ export function loadOrGenerateApprovalKeyPair(env: NodeJS.ProcessEnv = process.e
   });
 
   return {
-    publicKeyId: keyId,
+    // Ephemeral keys are intended only for temporary/test deployments. They rotate on
+    // each Render restart, so previously issued mission approvals become invalid.
+    publicKeyId: configuredKeyId || `nirai-gate-ephemeral-${crypto.randomUUID()}`,
     publicKeyPem: publicKey,
     privateKeyPem: privateKey
   };

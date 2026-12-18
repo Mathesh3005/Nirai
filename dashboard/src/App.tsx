@@ -31,6 +31,29 @@ const API_BASE = import.meta.env.VITE_API_URL || `${window.location.protocol}//$
 const WS_URL = import.meta.env.VITE_WS_URL || `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:8080/v1/core/ws`;
 const MEDIAMTX_WEBRTC_BASE = import.meta.env.VITE_MEDIAMTX_WEBRTC_URL || `${window.location.protocol}//${window.location.hostname}:8889`;
 const IS_DEMO = import.meta.env.VITE_DEMO === '1';
+// Approximate Tamil Nadu perimeter used as an operational filter, not a legal boundary.
+// Coordinates are [longitude, latitude]; replace with the approved jurisdiction GIS
+// polygon before treating this as an authoritative geofence.
+const TAMIL_NADU_SERVICE_AREA: [number, number][] = [
+  [76.25, 11.75], [76.55, 12.15], [76.95, 12.45], [77.25, 12.8], [77.65, 13.25],
+  [78.15, 13.58], [79.0, 13.48], [79.65, 13.27], [80.25, 13.18], [80.35, 12.3],
+  [80.15, 11.3], [79.85, 10.2], [79.55, 9.25], [79.1, 8.55], [78.45, 8.12],
+  [77.95, 8.1], [77.55, 8.35], [77.15, 8.45], [76.78, 8.75], [76.55, 9.35],
+  [76.38, 10.0], [76.28, 10.75], [76.25, 11.75]
+];
+
+const isInTamilNaduServiceArea = (location: { lat: number; lng: number } | null | undefined) => {
+  if (!location || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return false;
+  const { lat, lng } = location;
+  let inside = false;
+  for (let i = 0, j = TAMIL_NADU_SERVICE_AREA.length - 1; i < TAMIL_NADU_SERVICE_AREA.length; j = i++) {
+    const [xi, yi] = TAMIL_NADU_SERVICE_AREA[i];
+    const [xj, yj] = TAMIL_NADU_SERVICE_AREA[j];
+    const intersects = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+};
 
 function mapCoreDrone(d: any): Drone {
   const relayPath = d.videoStream?.relay_path;
@@ -147,10 +170,10 @@ const DEFAULT_OFFICERS: Officer[] = [
 
 const DEFAULT_DRONES: Drone[] = [
   {
-    id: 'drone-m1',
-    name: 'Mother Alpha (Airborne Command)',
+    id: 'demo-mother-01',
+    name: 'SIMULATED Mother Alpha',
     type: 'mother',
-    status: 'airborne',
+    status: 'docked',
     batteryPct: 98,
     altitudeMeters: 65,
     speedKmh: 48,
@@ -158,27 +181,27 @@ const DEFAULT_DRONES: Drone[] = [
     homeLocation: { lat: 13.0827, lng: 80.2707 }
   },
   {
-    id: 'drone-c1',
-    name: 'Recon Scout 01',
+    id: 'demo-child-01',
+    name: 'SIMULATED Recon Scout 01',
     type: 'child',
     status: 'docked',
     batteryPct: 95,
     altitudeMeters: 0,
     speedKmh: 0,
     location: { lat: 13.0850, lng: 80.2760 },
-    parentMotherId: 'drone-m1',
+    parentMotherId: 'demo-mother-01',
     streamUrl: null
   },
   {
-    id: 'drone-c2',
-    name: 'Recon Scout 02',
+    id: 'demo-child-02',
+    name: 'SIMULATED Recon Scout 02',
     type: 'child',
     status: 'charging',
     batteryPct: 82,
     altitudeMeters: 0,
     speedKmh: 0,
     location: { lat: 13.0850, lng: 80.2760 },
-    parentMotherId: 'drone-m1',
+    parentMotherId: 'demo-mother-01',
     streamUrl: null
   }
 ];
@@ -222,15 +245,17 @@ export function App() {
 
   // Real-time GPS state
   const [operatorLocation, setOperatorLocation] = useState<{ lat: number; lng: number; accuracy?: number; timestamp?: number } | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick'>('acquiring');
+  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick' | 'out_of_jurisdiction'>('acquiring');
+  const operationalOperatorLocation = isInTamilNaduServiceArea(operatorLocation) ? operatorLocation : null;
   const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   // Core Data States (Initialized with rich situational baselines)
-  const [cases, setCases] = useState<Case[]>(DEFAULT_CASES);
-  const [officers, setOfficers] = useState<Officer[]>(DEFAULT_OFFICERS);
-  const [drones, setDrones] = useState<Drone[]>(DEFAULT_DRONES);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEFAULT_AUDIT_LOGS);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>('case-101');
+  const [cases, setCases] = useState<Case[]>(IS_DEMO ? DEFAULT_CASES : []);
+  const [caseActionNotice, setCaseActionNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [officers, setOfficers] = useState<Officer[]>(IS_DEMO ? DEFAULT_OFFICERS : []);
+  const [drones, setDrones] = useState<Drone[]>(IS_DEMO ? DEFAULT_DRONES : []);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(IS_DEMO ? DEFAULT_AUDIT_LOGS : []);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(IS_DEMO ? 'case-101' : null);
   const [isConnected, setIsConnected] = useState(false);
 
   // Spatial Dashboard Controls
@@ -273,7 +298,7 @@ export function App() {
           timestamp: pos.timestamp
         };
         setOperatorLocation(loc);
-        setGpsStatus('locked');
+        setGpsStatus(isInTamilNaduServiceArea(loc) ? 'locked' : 'out_of_jurisdiction');
         setShowLocationPicker(false);
 
         const sess = sessionRef.current;
@@ -321,7 +346,7 @@ export function App() {
             timestamp: pos.timestamp
           };
           setOperatorLocation(loc);
-          setGpsStatus('locked');
+          setGpsStatus(isInTamilNaduServiceArea(loc) ? 'locked' : 'out_of_jurisdiction');
           setShowLocationPicker(false);
         },
         (err) => {
@@ -346,7 +371,7 @@ export function App() {
   const handleManualLocationPick = (lat: number, lng: number) => {
     const loc = { lat, lng, accuracy: 0, timestamp: Date.now() };
     setOperatorLocation(loc);
-    setGpsStatus('manual_pick');
+    setGpsStatus(isInTamilNaduServiceArea(loc) ? 'manual_pick' : 'out_of_jurisdiction');
     setShowLocationPicker(false);
 
     const sess = sessionRef.current;
@@ -395,13 +420,22 @@ export function App() {
     function connectWs() {
       ws = new WebSocket(WS_URL);
       ws.onopen = () => {
-        setIsConnected(true);
-        reconnectDelay = 1000;
+        ws?.send(JSON.stringify({ type: 'AUTHENTICATE', token }));
       };
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data as string);
-          if (msg.type === 'CASE_CREATED') {
+          if (msg.type === 'CORE_CONNECTED') {
+            setIsConnected(true);
+            reconnectDelay = 1000;
+            // Reconcile on every authenticated connection/reconnection so no SOS is missed.
+            fetch(`${API_BASE}/v1/cases`, { headers: authHeader })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (d?.success && Array.isArray(d.cases)) setCases(d.cases);
+              })
+              .catch(console.error);
+          } else if (msg.type === 'CASE_CREATED') {
             soundFX.playSosChime();
             setCases((prev) =>
               prev.some((c) => c.id === msg.payload.id)
@@ -534,37 +568,84 @@ export function App() {
     ...(userSession?.token ? { Authorization: `Bearer ${userSession.token}` } : {})
   });
 
-  const handleVerifyCase = (caseId: string, isFalseAlarm: boolean) => {
+  const handleVerifyCase = async (caseId: string, isFalseAlarm: boolean) => {
     soundFX.playClickTick();
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: isFalseAlarm ? 'false_alarm' : 'verifying', verificationNotes: 'Verified by operator call.' } : c));
-    fetch(`${API_BASE}/v1/cases/${caseId}/verify`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ isFalseAlarm, notes: 'Verified by operator call.' }) }).catch(() => {});
+    setCaseActionNotice(null);
+    try {
+      const response = await fetch(`${API_BASE}/v1/cases/${caseId}/verify`, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify({ isFalseAlarm, notes: 'Control-room verification requested from dashboard.' })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Verification failed (${response.status}).`);
+      if (data.case) setCases(prev => prev.map(c => c.id === caseId ? data.case : c));
+      setCaseActionNotice({ text: 'Verification started. The SOS app will show this update shortly.' });
+    } catch (error) {
+      setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not verify this SOS.', error: true });
+    }
   };
 
   const handleAssignOfficer = (caseId: string, officerUserId: string) => {
     soundFX.playDispatchConfirm();
     const officer = officers.find(o => o.userId === officerUserId);
+    if (IS_DEMO) {
+      setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'SIMULATED Officer', etaSeconds: 180 } : c));
+      setCaseActionNotice({ text: 'SIMULATION ONLY: responder assignment is local to this dashboard; no unit was notified.' });
+      return;
+    }
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'unit_assigned', assignedOfficerUserId: officerUserId, assignedOfficerName: officer?.name || 'Officer', etaSeconds: 180 } : c));
     fetch(`${API_BASE}/v1/cases/${caseId}/assign`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ officerUserId }) }).catch(() => {});
   };
 
-  const handleConfirmDispatch = (caseId: string, motherDroneId: string, _airspaceConfirmed: boolean) => {
+  const handleConfirmDispatch = async (caseId: string, motherDroneId: string, _airspaceConfirmed: boolean) => {
     soundFX.playDispatchConfirm();
-    fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        droneId: motherDroneId || 'drone-sim-01',
-        pilotInCommand: userSession?.name || 'Operator'
-      })
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.success && d.approvedNow) {
-          setCases((prev) => prev.map((c) => (c.id === caseId ? { ...c, status: 'airborne', droneId: d.mission?.droneId || motherDroneId } : c)));
-        }
-      })
-      .catch(() => {});
-    setDispatchModalCaseId(null);
+    setCaseActionNotice(null);
+    // This is a dashboard-only animation for explicit VITE_DEMO=1 mode. It never
+    // sends a command to the Core API, MQTT, or a physical aircraft.
+    if (IS_DEMO && motherDroneId === 'demo-mother-01') {
+      const targetCase = cases.find(c => c.id === caseId);
+      if (!targetCase) {
+        setCaseActionNotice({ text: 'The selected SOS is no longer available for simulated dispatch.', error: true });
+        return;
+      }
+      try {
+        const response = await fetch(`${API_BASE}/v1/cases/${caseId}/simulate-drone-dispatch`, {
+          method: 'POST', headers: authHeaders(), body: JSON.stringify({})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Simulation update failed (${response.status}).`);
+        setDrones(prev => prev.map(d => d.id === motherDroneId
+          ? { ...d, status: 'airborne', altitudeMeters: 30, speedKmh: 25, location: targetCase.location }
+          : d));
+        setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: targetCase.status } : c));
+        setCaseActionNotice({ text: 'SIMULATION ONLY: mock deployment is synced to the reporting app. No real drone was launched.' });
+      } catch (error) {
+        setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not sync the mock dispatch to the reporting app.', error: true });
+      } finally {
+        setDispatchModalCaseId(null);
+      }
+      return;
+    }
+    try {
+      const response = await fetch(`${API_BASE}/v1/cases/${caseId}/dispatch-drone`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ droneId: motherDroneId || 'drone-sim-01', pilotInCommand: userSession?.name || 'Operator' })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Drone dispatch failed (${response.status}).`);
+      if (!result.approvedNow) {
+        setCaseActionNotice({ text: 'A second distinct operator approval is required. No drone has launched yet.' });
+        return;
+      }
+      const caseResponse = await fetch(`${API_BASE}/v1/cases/${caseId}`, { headers: authHeaders() });
+      const caseData = caseResponse.ok ? await caseResponse.json() : null;
+      if (caseData?.case) setCases(prev => prev.map(c => c.id === caseId ? caseData.case : c));
+      setCaseActionNotice({ text: 'Dispatch passed the approval gate. The SOS app will show “drone on the way” when the case reports airborne.' });
+    } catch (error) {
+      setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not dispatch the drone.', error: true });
+    } finally {
+      setDispatchModalCaseId(null);
+    }
   };
 
   const handleResolveCase = async (caseId: string) => {
@@ -584,65 +665,37 @@ export function App() {
   };
 
   const handleSimulateOfficerMove = () => {
-    if (!IS_DEMO || !operatorLocation) return;
-    const lat = operatorLocation.lat + (Math.random() - 0.5) * 0.01;
-    const lng = operatorLocation.lng + (Math.random() - 0.5) * 0.01;
+    if (!IS_DEMO || !operationalOperatorLocation) return;
+    const lat = operationalOperatorLocation.lat + (Math.random() - 0.5) * 0.01;
+    const lng = operationalOperatorLocation.lng + (Math.random() - 0.5) * 0.01;
     setOfficers(prev => prev.map(o => o.userId === 'usr-p1' ? { ...o, location: { lat, lng }, lastHeartbeat: new Date().toISOString() } : o));
     fetch(`${API_BASE}/v1/officers/location`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ lat, lng, onDuty: true }) }).catch(() => {});
   };
 
   const handleSimulateMediaStream = async (targetCaseId?: string) => {
     if (!IS_DEMO) return;
-    let targetId = targetCaseId || selectedCaseId || cases[0]?.id;
-    if (!targetId) {
-      targetId = 'case-101';
-      setSelectedCaseId(targetId);
-    }
-
+    const targetId = targetCaseId || selectedCaseId || cases[0]?.id;
+    if (!targetId) return;
+    const incident = cases.find(c => c.id === targetId);
     soundFX.playClickTick();
 
-    let frameCount = 0;
-    const interval = setInterval(async () => {
-      frameCount++;
-      const timeStr = new Date().toLocaleTimeString();
-      const decibel = Math.floor(Math.random() * 28) + 55;
-
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
-        <defs>
-          <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#0a192f"/>
-            <stop offset="50%" stop-color="#0f172a"/>
-            <stop offset="100%" stop-color="#020617"/>
-          </linearGradient>
-        </defs>
-        <rect width="640" height="360" fill="url(#g)"/>
-        <line x1="0" y1="${(frameCount * 25) % 360}" x2="640" y2="${(frameCount * 25) % 360}" stroke="#00f2ff" stroke-width="1.5" opacity="0.45"/>
-        <circle cx="320" cy="180" r="100" stroke="#38bdf8" stroke-width="1" fill="none" opacity="0.4"/>
-        <circle cx="320" cy="180" r="40" stroke="#ff453a" stroke-width="1" fill="none" opacity="0.6"/>
-        <line x1="320" y1="60" x2="320" y2="300" stroke="#38bdf8" stroke-width="1" opacity="0.3"/>
-        <line x1="200" y1="180" x2="440" y2="180" stroke="#38bdf8" stroke-width="1" opacity="0.3"/>
-        <circle cx="320" cy="180" r="4" fill="#ff453a"/>
-        <rect x="20" y="20" width="230" height="36" rx="6" fill="#000000" opacity="0.75"/>
-        <circle cx="35" cy="38" r="5" fill="#ff453a"/>
-        <text x="48" y="42" font-family="monospace" font-size="12" font-weight="bold" fill="#ffffff">LIVE FEED • ${targetId.toUpperCase()}</text>
-        <rect x="20" y="305" width="280" height="35" rx="6" fill="#000000" opacity="0.75"/>
-        <text x="32" y="327" font-family="monospace" font-size="11" fill="#30d158">LIVE REC ${timeStr} • ${decibel} dB</text>
-        <rect x="460" y="20" width="160" height="36" rx="6" fill="#000000" opacity="0.75"/>
-        <text x="475" y="42" font-family="monospace" font-size="12" fill="#38bdf8">1080P • 30 FPS</text>
-      </svg>`;
-
-      const base64Frame = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
-
-      setCases(prev => prev.map(c => c.id === targetId ? {
-        ...c,
-        mediaUrl: base64Frame,
-        decibelLevel: decibel
-      } : c));
-
-      if (frameCount >= 40) {
-        clearInterval(interval);
-      }
-    }, 250);
+    // Generated local SVG camera animation: explicitly a demo, never a real stream.
+    const coord = incident ? incident.location.lat.toFixed(4) + 'N / ' + incident.location.lng.toFixed(4) + 'E' : 'DEMO LOCATION';
+    const svg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">',
+      '<defs><linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#32443d"/><stop offset="1" stop-color="#172b29"/></linearGradient>',
+      '<pattern id="blocks" width="170" height="135" patternUnits="userSpaceOnUse"><rect x="8" y="8" width="58" height="42" rx="3" fill="#7d8276"/><rect x="74" y="8" width="80" height="42" rx="3" fill="#626d62"/><rect x="8" y="59" width="80" height="66" rx="3" fill="#69766a"/><rect x="96" y="59" width="58" height="66" rx="3" fill="#8a8977"/><path d="M14 14h46M80 14h64M14 65h68M102 65h46" stroke="#a9a68d" stroke-opacity=".45" stroke-width="3"/></pattern></defs>',
+      '<rect width="960" height="540" fill="url(#ground)"/>',
+      '<g class="city"><rect width="960" height="540" fill="url(#blocks)"/><path d="M-30 412 C180 350 320 430 510 372 S790 318 1000 362" fill="none" stroke="#16363a" stroke-width="82"/><path d="M-30 412 C180 350 320 430 510 372 S790 318 1000 362" fill="none" stroke="#527579" stroke-width="3" stroke-dasharray="18 12"/><path d="M-20 160 L980 215 M355 -20 L430 560 M755 -10 L680 560" fill="none" stroke="#151e1e" stroke-width="36"/><path d="M-20 160 L980 215 M355 -20 L430 560 M755 -10 L680 560" fill="none" stroke="#59615c" stroke-width="25" stroke-dasharray="12 14"/><g fill="#274936"><circle cx="150" cy="282" r="32"/><circle cx="184" cy="275" r="24"/><circle cx="840" cy="112" r="40"/><circle cx="810" cy="130" r="25"/></g></g>',
+      '<rect width="960" height="540" fill="#08131a" opacity=".18"/><g opacity=".18" stroke="#bce9e3" stroke-width="1"><path d="M0 90h960M0 180h960M0 270h960M0 360h960M0 450h960"/><path d="M160 0v540M320 0v540M480 0v540M640 0v540M800 0v540"/></g>',
+      '<circle cx="480" cy="270" r="28" fill="none" stroke="#ff625c" stroke-width="2" stroke-dasharray="5 5"/><path d="M480 225v90M435 270h90" stroke="#ff625c" stroke-width="2"/><circle cx="480" cy="270" r="5" fill="#ff453a"/><circle cx="480" cy="270" r="9" fill="none" stroke="#ff453a"><animate attributeName="r" values="9;24;9" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0;.9" dur="2.4s" repeatCount="indefinite"/></circle>',
+      '<rect x="20" y="18" width="270" height="38" rx="7" fill="#061019" fill-opacity=".9"/><circle cx="38" cy="37" r="5" fill="#ff9f0a"/><text x="52" y="42" fill="#ffd166" font-family="monospace" font-size="15" font-weight="bold">SIMULATED DRONE VIEW</text>',
+      '<rect x="20" y="482" width="500" height="38" rx="7" fill="#061019" fill-opacity=".9"/><text x="34" y="506" fill="#e6f4f1" font-family="monospace" font-size="14">TARGET ' + targetId.slice(0, 8).toUpperCase() + ' - ' + coord + '</text>',
+      '<rect x="742" y="18" width="198" height="38" rx="7" fill="#061019" fill-opacity=".9"/><text x="760" y="42" fill="#ffbd66" font-family="monospace" font-size="14">DEMO - NO LIVE CAMERA</text>',
+      '<rect x="1" y="1" width="958" height="538" fill="none" stroke="#7bf5dd" stroke-opacity=".35" stroke-width="2"/><style>.city{animation:drift 18s ease-in-out infinite alternate;transform-origin:center}@keyframes drift{from{transform:translate(-10px,6px) scale(1.03)}to{transform:translate(12px,-8px) scale(1.06)}}</style></svg>'
+    ].join('');
+    const demoFrame = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    setCases(prev => prev.map(c => c.id === targetId ? { ...c, mediaUrl: demoFrame } : c));
   };
   const handleClearAllRecords = async () => {
     if (!IS_DEMO) return;
@@ -653,8 +706,18 @@ export function App() {
   };
   const handleCancelCase = async (caseId: string) => {
     if (window.confirm(`Cancel case ${caseId}? This will mark it as false alarm and recall dispatched units.`)) {
-      setCases(prev => prev.filter(c => c.id !== caseId));
-      fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ reason: 'Cancelled by operator' }) }).catch(() => {});
+      setCaseActionNotice(null);
+      try {
+        const response = await fetch(`${API_BASE}/v1/cases/${caseId}/cancel`, {
+          method: 'POST', headers: authHeaders(), body: JSON.stringify({ reason: 'Cancelled by control-room operator' })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Cancel failed (${response.status}).`);
+        if (data.case) setCases(prev => prev.map(c => c.id === caseId ? data.case : c));
+        setCaseActionNotice({ text: 'SOS cancelled. The reporting app will display the cancellation shortly.' });
+      } catch (error) {
+        setCaseActionNotice({ text: error instanceof Error ? error.message : 'Could not cancel this SOS.', error: true });
+      }
     }
   };
 
@@ -671,7 +734,7 @@ export function App() {
           setUserSession(session);
           if (session.location) {
             setOperatorLocation(session.location);
-            setGpsStatus('locked');
+            setGpsStatus(isInTamilNaduServiceArea(session.location) ? 'locked' : 'out_of_jurisdiction');
           }
           try { localStorage.setItem('nirai_c2_session', JSON.stringify(session)); } catch (e) {}
         }}
@@ -695,7 +758,7 @@ export function App() {
         isAudioMuted={isAudioMuted}
         onToggleAudio={handleToggleAudio}
         session={userSession}
-        operatorLocation={operatorLocation}
+        operatorLocation={operationalOperatorLocation}
         gpsStatus={gpsStatus}
         onForceRequestGps={acquireLiveGps}
         onLogout={() => {
@@ -706,7 +769,13 @@ export function App() {
       />
 
       {/* GPS denied alert banner */}
-      {(gpsStatus === 'denied' || gpsStatus === 'unsupported') && !operatorLocation && (
+      {gpsStatus === 'out_of_jurisdiction' && (
+        <div className="bg-amber-500/15 border-b border-amber-400/25 px-6 py-2 flex items-center space-x-2 text-xs text-slate-100 z-30">
+          <AlertCircle className="w-4 h-4 text-amber-400" />
+          <span>Browser GPS is outside the Tamil Nadu service area. Remote device location is ignored; the map stays focused on Tamil Nadu operations.</span>
+        </div>
+      )}
+      {(gpsStatus === 'denied' || gpsStatus === 'unsupported') && !operationalOperatorLocation && (
         <div className="bg-[#ff453a]/15 border-b border-[#ff453a]/25 px-6 py-2 flex items-center justify-between text-xs text-[#f5f5f7] z-30">
           <div className="flex items-center space-x-2">
             <AlertCircle className="w-4 h-4 text-[#ff453a]" />
@@ -716,6 +785,12 @@ export function App() {
             <button onClick={acquireLiveGps} className="apple-btn-secondary text-[11px] py-1 px-3 font-medium">Retry GPS</button>
             <button onClick={() => setShowLocationPicker(true)} className="apple-btn-primary text-[11px] py-1 px-3 font-medium">Pick On Map</button>
           </div>
+        </div>
+      )}
+      {caseActionNotice && (
+        <div className={`px-6 py-2 border-b text-xs z-30 ${caseActionNotice.error ? 'bg-rose-500/15 border-rose-400/25 text-rose-100' : 'bg-cyan-500/15 border-cyan-400/25 text-cyan-100'}`} role="status">
+          {caseActionNotice.text}
+          <button className="ml-3 underline" onClick={() => setCaseActionNotice(null)}>Dismiss</button>
         </div>
       )}
 
@@ -732,7 +807,7 @@ export function App() {
               setSelectedCaseId(id);
               setShowPoliceUnitsDrawer(false);
             }}
-            operatorLocation={operatorLocation}
+            operatorLocation={operationalOperatorLocation}
             gpsStatus={gpsStatus}
             onForceRequestGps={acquireLiveGps}
           />
@@ -814,7 +889,7 @@ export function App() {
               drones={drones}
               isConnected={isConnected}
               onClearAll={handleClearAllRecords}
-              operatorLocation={operatorLocation}
+              operatorLocation={operationalOperatorLocation}
               gpsStatus={gpsStatus}
             />
           </div>
@@ -852,7 +927,7 @@ export function App() {
               onAssignOfficer={handleAssignOfficer}
               onResolveCase={handleResolveCase}
               onCancelCase={handleCancelCase}
-              onSimulateMediaStream={handleSimulateMediaStream}
+              onSimulateMediaStream={IS_DEMO ? handleSimulateMediaStream : undefined}
             />
           </aside>
         )}
@@ -922,7 +997,7 @@ export function App() {
           onClose={() => setIsSimulatorOpen(false)}
           onTriggerSOS={handleTriggerSOS}
           onSimulateOfficerMove={handleSimulateOfficerMove}
-          onSimulateMediaStream={() => handleSimulateMediaStream()}
+          onSimulateMediaStream={IS_DEMO ? () => handleSimulateMediaStream() : undefined}
         />
       )}
 

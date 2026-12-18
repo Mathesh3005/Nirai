@@ -107,4 +107,58 @@ describe('core-api endpoints and RBAC', () => {
     expect(allowed.status).toBe(200);
     expect(allowed.body.ok).toBe(true);
   });
+
+  it('creates a least-privilege Core API session from a verified Firebase phone identity', async () => {
+    const repo = new InMemoryRepository();
+    const app = createApp(
+      makeConfig(),
+      { ...makeMockDb(true), repo },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async (idToken, projectId) => {
+        expect(idToken).toBe('verified-firebase-id-token');
+        expect(projectId).toBe('siteon-47a8f');
+        return { uid: 'firebase-user-1', phoneNumber: '+919876543210' };
+      }
+    );
+
+    const denied = await request(app).post('/v1/auth/firebase/session');
+    expect(denied.status).toBe(401);
+
+    const session = await request(app)
+      .post('/v1/auth/firebase/session')
+      .set('Authorization', 'Bearer verified-firebase-id-token')
+      .send({ displayName: 'Test User', role: 'admin' });
+    expect(session.status).toBe(200);
+    expect(session.body.user.role).toBe('civilian');
+    expect(session.body.user.phone).toBe('+919876543210');
+
+    const whoami = await request(app)
+      .get('/v1/core/whoami')
+      .set('Authorization', `Bearer ${session.body.token}`);
+    expect(whoami.status).toBe(200);
+    expect(whoami.body.user.role).toBe('civilian');
+  });
+
+  it('rejects invalid Firebase phone identities without creating a database user', async () => {
+    const repo = new InMemoryRepository();
+    const app = createApp(
+      makeConfig(),
+      { ...makeMockDb(true), repo },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => { throw new Error('invalid token'); }
+    );
+    const response = await request(app)
+      .post('/v1/auth/firebase/session')
+      .set('Authorization', 'Bearer invalid');
+    expect(response.status).toBe(401);
+    expect(response.body.error).toContain('Firebase phone verification failed');
+  });
 });

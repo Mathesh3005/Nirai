@@ -75,13 +75,12 @@ export const DashboardAuthScreen: React.FC<DashboardAuthScreenProps> = ({ onLogi
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
-  const requestGpsNow = (): Promise<{ lat: number; lng: number; accuracy?: number; timestamp?: number }> =>
+  const requestGpsNow = (): Promise<{ lat: number; lng: number; accuracy?: number; timestamp?: number } | null> =>
     new Promise((resolve) => {
       if (!navigator.geolocation) {
-        const fallback = { lat: 13.0827, lng: 80.2707, accuracy: 25, timestamp: Date.now() };
-        setGpsLocation(fallback);
-        setGpsStatus('locked');
-        return resolve(fallback);
+        setGpsStatus('unsupported');
+        setGpsErrorMsg('Browser does not support Geolocation. No substitute location will be used.');
+        return resolve(null);
       }
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -95,11 +94,9 @@ export const DashboardAuthScreen: React.FC<DashboardAuthScreenProps> = ({ onLogi
           setGpsStatus('locked');
           resolve(loc);
         },
-        () => {
-          const fallback = { lat: 13.0827, lng: 80.2707, accuracy: 25, timestamp: Date.now() };
-          setGpsLocation(fallback);
-          setGpsStatus('locked');
-          resolve(fallback);
+        (err) => {
+          setGpsErrorMsg(err.message || 'Could not acquire a current location.');
+          resolve(null);
         },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
       );
@@ -147,7 +144,7 @@ export const DashboardAuthScreen: React.FC<DashboardAuthScreenProps> = ({ onLogi
         token: data.token,
         createdAt: now,
         expiresAt: now + SESSION_TTL_MS,
-        location: liveCoords
+        location: liveCoords ?? undefined
       });
       setLoading(false);
     } catch (err) {

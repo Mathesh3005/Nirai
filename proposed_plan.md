@@ -38,7 +38,7 @@ This document outlines the Phase 1 (MVP Stage) development plan for **NIRAI**, d
 - **Live Alert Map**: Mapbox GL JS / Leaflet interface plotting real-time SOS pins (color-coded by age/severity) and active police units.
 - **Police Unit Tracker**: Ranked nearest-available officer list with road-distance/ETA calculations and manual assignment triggers.
 - **Drone Fleet Control (MVP Simulated Layer)**:
-  - Live status grid for Mother/Child drone units.
+  - Live status grid for drone units.
   - Human-in-the-loop "Confirm Dispatch" workflow with Digital Sky no-fly zone verification check.
   - Telemetry feed and simulated video stream view.
 - **Case Log**: Chronological audit trail of SOS alerts, operator actions, assignments, and resolution states.

@@ -1,0 +1,130 @@
+{
+  "project_info": {
+    "project_number": "456723565570",
+    "firebase_url": "https://siteon-47a8f-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "siteon-47a8f",
+    "storage_bucket": "siteon-47a8f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:456723565570:android:6c537ffd709a90e5076b1b",
+        "android_client_info": {
+          "package_name": "com.example.siteon"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "456723565570-du5d5dhand8g2ll5b2tc9iiqv5jumbfp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.siteon",
+            "certificate_hash": "f74b1d0a696b9d0954ceb4d1e11507454f1e7598"
+          }
+        },
+        {
+          "client_id": "456723565570-eik8kftb4o6rs0u7acc3efkpforkigtu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.siteon",
+            "certificate_hash": "6866e25b1bddb15a4c03e9743f14bc32bb67776c"
+          }
+        },
+        {
+          "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAtfEnSaUYock1KkQgNI5jLKr7z5HM3rc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:456723565570:android:42697089480d48c2076b1b",
+        "android_client_info": {
+          "package_name": "com.rollit"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "456723565570-oc97s4119p14d8b1us2pbbcoppun7en4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rollit",
+            "certificate_hash": "6866e25b1bddb15a4c03e9743f14bc32bb67776c"
+          }
+        },
+        {
+          "client_id": "456723565570-sbtg9m053qq4aj0fhcvhe16vt394fgs3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rollit",
+            "certificate_hash": "3113062b8aa75c5cffbe3554b8b398ff694bb9c3"
+          }
+        },
+        {
+          "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAtfEnSaUYock1KkQgNI5jLKr7z5HM3rc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:456723565570:android:d14a04b0a2fe879f076b1b",
+        "android_client_info": {
+          "package_name": "org.nirai.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAtfEnSaUYock1KkQgNI5jLKr7z5HM3rc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "456723565570-0f8ketbcftac6eroubv9ph0j5tq5uath.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

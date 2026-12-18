@@ -12,7 +12,7 @@ interface LiveMapProps {
   selectedCaseId: string | null;
   onSelectCase: (caseId: string) => void;
   operatorLocation?: { lat: number; lng: number; accuracy?: number; timestamp?: number } | null;
-  gpsStatus?: 'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick';
+  gpsStatus?: 'acquiring' | 'locked' | 'denied' | 'unsupported' | 'manual_pick' | 'out_of_jurisdiction';
   onForceRequestGps?: () => void;
 }
 
@@ -237,12 +237,12 @@ export const LiveMap: React.FC<LiveMapProps> = ({
 
   // Determine REAL initial center — NO hardcoded fallback
   // If no real location available yet, show a loading state instead of rendering the map
-  const hasRealCenter = !!operatorLocation || !!selectedCase;
-  const initialMapCenter: [number, number] = operatorLocation
-    ? [operatorLocation.lat, operatorLocation.lng]
-    : selectedCase
+  const hasRealCenter = !!selectedCase || !!operatorLocation;
+  const initialMapCenter: [number, number] = selectedCase
     ? [selectedCase.location.lat, selectedCase.location.lng]
-    : [0, 0]; // never used — map won't render without hasRealCenter
+    : operatorLocation
+    ? [operatorLocation.lat, operatorLocation.lng]
+    : [11.1271, 78.6569]; // Tamil Nadu service-area reference center
 
   // If we have no real coordinates yet, show a GPS acquisition overlay instead of the map
   if (!hasRealCenter) {
@@ -572,14 +572,14 @@ export const LiveMap: React.FC<LiveMapProps> = ({
           <div className="px-3.5 pb-3.5 space-y-3">
             {/* Live GPS Telemetry Status */}
             <div className={`p-2.5 rounded-xl border text-[11px] ${
-              gpsStatus === 'locked' && operatorLocation
+              (gpsStatus === 'locked' || gpsStatus === 'manual_pick') && operatorLocation
                 ? 'bg-[#30d158]/10 border-[#30d158]/20 text-[#30d158]'
                 : 'bg-[#ff9f0a]/10 border-[#ff9f0a]/20 text-[#ff9f0a]'
             }`}>
               <div className="flex items-center justify-between font-medium mb-1">
                 <span>Station GPS</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/40 font-medium">
-                  {gpsStatus === 'locked' ? 'Locked' : 'Acquiring'}
+                  {gpsStatus === 'out_of_jurisdiction' ? 'Outside Tamil Nadu' : gpsStatus === 'locked' || gpsStatus === 'manual_pick' ? 'Locked' : 'Acquiring'}
                 </span>
               </div>
               {operatorLocation ? (
@@ -589,7 +589,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
                 </div>
               ) : (
                 <div className="flex items-center justify-between text-[11px]">
-                  <span>Searching...</span>
+                  <span>{gpsStatus === 'out_of_jurisdiction' ? 'Outside Tamil Nadu service area' : 'Searching...'}</span>
                   {onForceRequestGps && (
                     <button
                       onClick={onForceRequestGps}

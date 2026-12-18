@@ -15,6 +15,7 @@ import { createApprovalGate, type CommandPublisher } from './domain/approvalGate
 import { defaultWeatherProvider, type WeatherProvider } from './domain/preflight.js';
 import { OutboxDispatcher, type WebhookPoster } from './integrations/outboxDispatcher.js';
 import { loadOrGenerateApprovalKeyPair, type ApprovalKeyPair } from './security/approvalKeys.js';
+import type { FirebasePhoneIdentity } from './security/firebaseIdToken.js';
 
 export const CONTRACT_CHANNELS = [
   'capabilities',
@@ -33,7 +34,8 @@ export function createApp(
   approvalKeys: ApprovalKeyPair = loadOrGenerateApprovalKeyPair(process.env),
   publishCmd: CommandPublisher = () => {},
   weatherProvider: WeatherProvider = defaultWeatherProvider,
-  webhookPoster?: WebhookPoster
+  webhookPoster?: WebhookPoster,
+  verifyFirebasePhone?: (idToken: string, projectId: string) => Promise<FirebasePhoneIdentity>
 ) {
   const app = express();
   const outbox = new OutboxDispatcher(config.INTEGRATION_HMAC_SECRET, webhookPoster);
@@ -117,7 +119,7 @@ export function createApp(
     res.json({ ok: true, actor: req.user?.sub, role: req.user?.role });
   });
 
-  app.use(createAuthRouter(config, db.repo, requireRole));
+  app.use(createAuthRouter(config, db.repo, requireRole, verifyFirebasePhone));
   app.use(createCasesRouter(config, db.repo, authenticate, requireRole, emitEvent));
   app.use(createOfficersRouter(config, db.repo, requireRole, emitEvent));
   const gate = createApprovalGate({
